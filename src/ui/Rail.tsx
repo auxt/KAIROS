@@ -31,7 +31,7 @@ export function Rail({ presetId, params: P, onPreset, onParams }: Props) {
   const groups = [...new Set(PRESETS.map((x) => x.group))];
   const preset = PRESETS.find((x) => x.id === presetId);
   const set = <K extends keyof Params>(k: K, v: Params[K]) => onParams({ ...P, [k]: v });
-  const sub = <K extends 'asi' | 'ai' | 'compute' | 'robots' | 'power' | 'minerals' | 'finance' | 'society' | 'politics' | 'climate' | 'tail' | 'demo' | 'space' | 'commod'>(k: K, patch: Partial<Params[K]>) => onParams({ ...P, [k]: { ...(P[k] as object), ...patch } });
+  const sub = <K extends 'asi' | 'ai' | 'compute' | 'robots' | 'power' | 'minerals' | 'finance' | 'society' | 'politics' | 'climate' | 'tail' | 'demo' | 'space' | 'commod' | 'ppp'>(k: K, patch: Partial<Params[K]>) => onParams({ ...P, [k]: { ...(P[k] as object), ...patch } });
   const tog = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   // policy editor state
@@ -159,6 +159,7 @@ export function Rail({ presetId, params: P, onPreset, onParams }: Props) {
         <Slider label="Forced AI bust" value={P.finance.forcedBust} min={0} max={2040} step={1} fmt={(v) => (v < 2026 ? 'none' : String(v))} onChange={(v) => sub('finance', { forcedBust: v < 2026 ? 0 : v })} />
         <Slider label="Debt-financed share of AI capex" value={P.finance.debtShare} min={0.1} max={0.8} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('finance', { debtShare: v })} />
         <Slider label="Sovereign debt tolerance" value={P.finance.sovTol} min={0.5} max={2} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('finance', { sovTol: v })} />
+        <Slider label="Price levels catch up with income" value={P.ppp.catchUp} min={0} max={0.6} step={0.05} fmt={(v) => v.toFixed(2)} onChange={(v) => sub('ppp', { catchUp: v })} hint="For GDP at PPP only: % rise in a region's prices relative to the US for each 1% it gains in relative income (0 = today's price gaps stay fixed)" />
       </Section>
 
       <Section id="society" open={!!open.society} onToggle={() => tog('society')} title="Society">

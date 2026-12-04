@@ -6,7 +6,7 @@ import { REGIMES, REGIONS, type ModelEvent, type Region, type RunOutput, type RV
 import { REGIME_DESC, REGIME_NAME } from '../scenarios';
 import { BarRows, HeatGrid, LineChart, Spark, divColor, seqColor, GradientLegend, type Series, type Theme } from './charts';
 import { HexMap } from './HexMap';
-import { Kpi, Panel, at, big, fmtBig, fmtNum, fmtPct, lastFinite, money, mult, pct, pp, regionLines, usdT, usdk } from './common';
+import { BasisToggle, GDPV, Kpi, Panel, at, big, fmtBig, fmtNum, fmtPct, lastFinite, money, mult, pct, pp, regionLines, usdT, usdk, type Basis } from './common';
 import { COMMODS, KI, SPEC, type Commod } from '../engine/commodities';
 
 export interface ViewProps {
@@ -19,6 +19,9 @@ export interface ViewProps {
   /** the commodity shown on the Commodities tab; onCommodity(k) selects it and, unless open = false, opens that tab */
   comSel?: Commod;
   onCommodity?: (k: Commod, open?: boolean) => void;
+  /** GDP levels at market exchange rates or at purchasing-power parity */
+  basis?: Basis;
+  setBasis?: (b: Basis) => void;
 }
 
 export const REGIME_COLOR = ['var(--reg-sq)', 'var(--reg-pop)', 'var(--reg-ref)', 'var(--reg-ctrl)'];
@@ -43,7 +46,8 @@ const withBase = (main: Series[], base: RunOutput | null, pinned: ViewProps['pin
 
 // ---------------------------------------------------------------- overview
 
-export function Overview({ run, base, pinned, theme, focus, onRegion, onCommodity }: ViewProps) {
+export function Overview({ run, base, pinned, theme, focus, onRegion, onCommodity, basis = 'mer', setBasis }: ViewProps) {
+  const V = GDPV[basis];
   const y = run.years, g = run.g, m = run.metrics;
   const last = m.lastYear;
   const iUS = REGIONS.indexOf('US');
@@ -84,21 +88,22 @@ export function Overview({ run, base, pinned, theme, focus, onRegion, onCommodit
         </Panel>
       </div>
       <div className="grid2">
-        <Panel title="Total output by region" sub="GDP, $ trillions (2025 prices), log scale" note={<>World {usdT(g.worldGdp[0])} in 2026 → {usdT(at(g.worldGdp, y, last))} in {last}. Hover or tap for every region.</>}>
-          <LineChart years={y} log tipAll series={regionLines(run, 'gdp', focus)} title="GDP by region" fmt={usdT} marker={{ year: 2027, label: 'ASI' }} />
+        <Panel title="Total output by region" sub={`GDP, ${V.unit}, 2025 prices, log scale`} actions={<BasisToggle basis={basis} setBasis={setBasis} />}
+          note={<>World {usdT(g[V.w][0])} in 2026 → {usdT(at(g[V.w], y, last))} in {last}. Hover or tap for every region.{basis === 'ppp' ? ' PPP values every region’s output at US prices, so lower-price regions count for more than at market rates.' : ''}</>}>
+          <LineChart years={y} log tipAll series={regionLines(run, V.gdp, focus)} title={`GDP by region, ${V.tag}`} fmt={usdT} marker={{ year: 2027, label: 'ASI' }} />
         </Panel>
-        <EconomySizes run={run} focus={focus} onRegion={onRegion} />
+        <EconomySizes run={run} focus={focus} onRegion={onRegion} basis={basis} setBasis={setBasis} />
       </div>
       <div className="grid2">
-        <Panel title="Output per person" sub="by region, $ (2025 prices), log scale">
-          <LineChart years={y} log series={regionLines(run, 'gdpPc', focus)} title="GDP per person" fmt={usdk} />
+        <Panel title="Output per person" sub={`${V.pcUnit}, 2025 prices, log scale`} actions={<BasisToggle basis={basis} setBasis={setBasis} />}>
+          <LineChart years={y} log series={regionLines(run, V.pc, focus)} title={`GDP per person, ${V.tag}`} fmt={usdk} />
         </Panel>
         <Panel title="Labour share of income" sub="by region">
           <LineChart years={y} series={regionLines(run, 'laborShare', focus)} title="Labour share" fmt={fmtPct()} yMin={0} />
         </Panel>
       </div>
-      <Panel title="Regions at a glance" note="Select a row for the full regional picture.">
-        <RegionTable run={run} onRegion={onRegion} />
+      <Panel title="Regions at a glance" sub={`output ${V.tag}`} actions={<BasisToggle basis={basis} setBasis={setBasis} />} note="Select a row for the full regional picture.">
+        <RegionTable run={run} onRegion={onRegion} basis={basis} />
       </Panel>
       <CommodityBoard run={run} base={base} theme={theme} onCommodity={onCommodity} />
       <div className="grid2">
@@ -144,9 +149,10 @@ function wallRows(run: RunOutput) {
 /** Millions of people → '1.42 bn' or '347 M'. */
 export const popFmt = (m: number) => (!Number.isFinite(m) ? '–' : m >= 1000 ? `${(m / 1000).toFixed(2)} bn` : `${m.toFixed(0)} M`);
 
-function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) => void }) {
-  const y = run.years, L = run.metrics.lastYear, g = run.g;
-  const wL = at(g.worldGdp, y, L);
+function RegionTable({ run, onRegion, basis }: { run: RunOutput; onRegion: (r: Region) => void; basis: Basis }) {
+  const y = run.years, L = run.metrics.lastYear, g = run.g, V = GDPV[basis];
+  const gdp = run.r[V.gdp], pc = run.r[V.pc];
+  const wL = at(g[V.w], y, L);
   return (
     <div className="table-wrap">
       <table className="tbl compact">
@@ -155,14 +161,14 @@ function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) 
           {REGIONS.map((reg, i) => {
             const u = Math.max(...Array.from(run.r.unemp[i]).filter(Number.isFinite));
             const rg = at(run.r.regime[i], y, L);
-            const gL = at(run.r.gdp[i], y, L);
+            const gL = at(gdp[i], y, L);
             return (
               <tr key={reg} className="clickable" onClick={() => onRegion(reg)}>
                 <th scope="row"><i className="sw" style={{ background: REGION_COLOR[reg] ?? 'var(--ctx)' }} />{regionName(reg)}</th>
-                <td className="num">{usdT(run.r.gdp[i][0])}</td>
+                <td className="num">{usdT(gdp[i][0])}</td>
                 <td className="num">{usdT(gL)}</td>
                 <td className="num">{pct(gL / wL)}</td>
-                <td className="num">{usdk(at(run.r.gdpPc[i], y, L))}</td>
+                <td className="num">{usdk(at(pc[i], y, L))}</td>
                 <td className="num">{popFmt(at(run.r.pop[i], y, L))}</td>
                 <td className="num">{pct(at(run.r.laborShare[i], y, 2050))}</td>
                 <td className={`num ${u > 0.1 ? 'neg' : ''}`}>{pct(u, 1)}</td>
@@ -173,10 +179,10 @@ function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) 
           })}
           <tr className="total">
             <th scope="row">World</th>
-            <td className="num">{usdT(g.worldGdp[0])}</td>
+            <td className="num">{usdT(g[V.w][0])}</td>
             <td className="num">{usdT(wL)}</td>
             <td className="num">100%</td>
-            <td className="num">{usdk(at(g.worldGdpPc, y, L))}</td>
+            <td className="num">{usdk(at(g[V.wpc], y, L))}</td>
             <td className="num">{popFmt(at(g.worldPop, y, L))}</td>
             <td className="num">{pct(at(g.laborShareWorld, y, 2050))}</td>
             <td className="num">{pct(Math.max(...Array.from(g.unempWorld).filter(Number.isFinite)), 1)}</td>
@@ -189,16 +195,16 @@ function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) 
 }
 
 /** Bars: each region's total output in a chosen year, largest first. */
-function EconomySizes({ run, focus, onRegion }: { run: RunOutput; focus: Region | null; onRegion: (r: Region) => void }) {
-  const y = run.years, L = run.metrics.lastYear;
+function EconomySizes({ run, focus, onRegion, basis, setBasis }: { run: RunOutput; focus: Region | null; onRegion: (r: Region) => void; basis: Basis; setBasis?: (b: Basis) => void }) {
+  const y = run.years, L = run.metrics.lastYear, V = GDPV[basis];
   const years = [...new Set([2026, 2030, 2040, 2050, L].filter((v) => v <= L))];
   const [yr, setYr] = useState(years[years.length - 1]);
   const year = years.includes(yr) ? yr : years[years.length - 1];
-  const w = at(run.g.worldGdp, y, year);
-  const items = REGIONS.map((reg, i) => ({ reg, v: at(run.r.gdp[i], y, year) })).filter((d) => Number.isFinite(d.v)).sort((a, b) => b.v - a.v);
+  const w = at(run.g[V.w], y, year);
+  const items = REGIONS.map((reg, i) => ({ reg, v: at(run.r[V.gdp][i], y, year) })).filter((d) => Number.isFinite(d.v)).sort((a, b) => b.v - a.v);
   return (
-    <Panel title="Size of each economy" sub={`${year} · world ${usdT(w)}`} note="Total output and share of the world. Select a region for its detail."
-      actions={<select className="select small" value={year} onChange={(e) => setYr(+e.target.value)} aria-label="Year">{years.map((v) => <option key={v} value={v}>{v}</option>)}</select>}>
+    <Panel title="Size of each economy" sub={`${year} · world ${usdT(w)} · ${V.tag}`} note="Total output and share of the world. Select a region for its detail."
+      actions={<><BasisToggle basis={basis} setBasis={setBasis} /><select className="select small" value={year} onChange={(e) => setYr(+e.target.value)} aria-label="Year">{years.map((v) => <option key={v} value={v}>{v}</option>)}</select></>}>
       <div className="bar-click">
         <BarRows fmt={(v) => `${usdT(v)} · ${pct(v / w)}`} items={items.map(({ reg, v }) => ({
           key: reg,
@@ -289,7 +295,10 @@ function EventList({ events }: { events: ModelEvent[] }) {
 
 export const METRICS: { v: RVar; name: string; fmt: (x: number) => string; kind: 'seq' | 'div' | 'divHigh'; log?: boolean; rel?: boolean; unit?: string }[] = [
   { v: 'gdp', name: 'Total output (GDP)', fmt: usdT, kind: 'seq', log: true, unit: '$ trillions (2025 prices)' },
+  { v: 'gdpPpp', name: 'Total output at PPP', fmt: usdT, kind: 'seq', log: true, unit: 'international $ trillions (2025 prices)' },
   { v: 'gdpPc', name: 'Output per person', fmt: usdk, kind: 'seq', log: true, unit: '$ (2025 prices)' },
+  { v: 'gdpPcPpp', name: 'Output per person at PPP', fmt: usdk, kind: 'seq', log: true, unit: 'international $ (2025 prices)' },
+  { v: 'pli', name: 'Price level (US = 100)', fmt: (x) => (Number.isFinite(x) ? (x * 100).toFixed(0) : '–'), kind: 'seq', unit: 'market-rate GDP ÷ PPP GDP' },
   { v: 'growth', name: 'Real growth', fmt: fmtPct(1), kind: 'div' },
   { v: 'laborShare', name: 'Labour share', fmt: fmtPct(), kind: 'seq' },
   { v: 'unemp', name: 'Unemployment', fmt: fmtPct(1), kind: 'seq' },
@@ -579,13 +588,14 @@ export function RegionDrawer({ reg, run, base, onClose }: { reg: Region; run: Ru
       <div className="drawer-body">
         <div className="mini-kpis">
           <div><span>Output {L}</span><b className="num">{usdT(at(run.r.gdp[i], y, L))}</b><small>2026 {usdT(run.r.gdp[i][0])} · {pct(at(run.r.gdp[i], y, L) / at(run.g.worldGdp, y, L))} of world</small></div>
-          <div><span>Output/person {L}</span><b className="num">{usdk(at(run.r.gdpPc[i], y, L))}</b><small>2026 {usdk(run.r.gdpPc[i][0])}</small></div>
+          <div><span>Output at PPP {L}</span><b className="num">{usdT(at(run.r.gdpPpp[i], y, L))}</b><small>2026 {usdT(run.r.gdpPpp[i][0])} · {pct(at(run.r.gdpPpp[i], y, L) / at(run.g.worldGdpPpp, y, L))} of world</small></div>
+          <div><span>Output/person {L}</span><b className="num">{usdk(at(run.r.gdpPc[i], y, L))}</b><small>at PPP {usdk(at(run.r.gdpPcPpp[i], y, L))} · price level {Math.round(100 * at(run.r.pli[i], y, L))} (US = 100)</small></div>
           <div><span>Labour share 2050</span><b className="num">{pct(at(run.r.laborShare[i], y, 2050))}</b><small>2026 {pct(run.r.laborShare[i][0])}</small></div>
           <div><span>Meaning {L}</span><b className="num">{at(run.r.meaning[i], y, L).toFixed(2)}</b><small>2026 {run.r.meaning[i][0].toFixed(2)}</small></div>
           <div><span>Politics {L}</span><b>{Number.isFinite(rg) ? REGIME_NAME[REGIMES[rg]] : '–'}</b><small>2026 {REGIME_NAME[c.regime].toLowerCase()}</small></div>
         </div>
         <div className="small-multiples">
-          <LineChart years={y} height={150} log title="Total output, $ tn" fmt={usdT} series={[...ref('gdp'), one('gdp', regionShort(reg))]} />
+          <LineChart years={y} height={150} log title="Total output, $ tn" fmt={usdT} series={[...ref('gdp').map((x) => ({ ...x, name: 'Reference, market rates' })), one('gdp', 'Market rates'), one('gdpPpp', 'PPP', 'var(--c2)')]} />
           <LineChart years={y} height={150} log title="Output per person" fmt={usdk} series={[...ref('gdpPc'), one('gdpPc', regionShort(reg))]} />
           <LineChart years={y} height={150} title="Labour share" fmt={fmtPct()} series={[...ref('laborShare'), one('laborShare', regionShort(reg))]} yMin={0} />
           <LineChart years={y} height={150} title="Unemployment and participation" fmt={fmtPct()} series={[one('unemp', 'Unemployment'), one('particip', 'Participation', 'var(--c2)')]} yMin={0} />

@@ -141,6 +141,9 @@ export interface Params {
     mining: { on: boolean; start: number }; // first asteroid metals delivered to Earth
     debris: number; // multiplier on the Kessler-cascade hazard
   };
+  ppp: {
+    catchUp: number; // Penn effect: % rise in a region's price level per 1% rise in its income relative to the US (PPP terms)
+  };
   climate: { tcre: number; damage: 'moderate' | 'high' | 'threshold' };
   tail: { on: boolean; cumRisk: number };
 }
@@ -148,7 +151,7 @@ export interface Params {
 /** Region series recorded every year. */
 export const RVARS = [
   'pop', 'pop1564', 'pop65', 'tfr', 'le', 'active65', 'oldDep', 'hale', 'share65',
-  'gdp', 'gdpPot', 'gdpPc', 'growth', 'gni',
+  'gdp', 'gdpPot', 'gdpPc', 'gdpPpp', 'gdpPcPpp', 'pli', 'growth', 'gni',
   'laborShare', 'wageIdx', 'b90Inc', 'unemp', 'particip', 'hours', 'employment',
   'autoCog', 'autoPhys', 'aiFte', 'aiFteRatio', 'robots', 'computeHost', 'computeOwn',
   'aiCapex', 'robotCapex', 'investShare', 'aiIncomeShare',
@@ -161,7 +164,7 @@ export const RVARS = [
 export type RVar = (typeof RVARS)[number];
 
 export const GVARS = [
-  'worldGdp', 'worldGrowth', 'worldPop', 'worldGdpPc', 'temp', 'co2', 'cumCo2',
+  'worldGdp', 'worldGrowth', 'worldPop', 'worldGdpPc', 'worldGdpPpp', 'worldGdpPcPpp', 'temp', 'co2', 'cumCo2',
   'chipSupply', 'chipMarkup', 'computeWorld', 'aiFteWorld', 'aiPriceW', 'aiPriceC', 'idleW',
   'robotsWorld', 'robotProd', 'robotPrice', 'mineralScarcity', 'powerShort', 'demandGap',
   'asiProgress', 'physProgress', 'fte', 'laborShareWorld', 'unempWorld', 'wellbeingWorld', 'psiWorld', 'aiCapexWorld', 'elecWorld', 'dcShareWorld',

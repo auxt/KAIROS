@@ -557,3 +557,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
 @media (max-width: 700px) {
   .table-wrap .tbl tbody th[scope='row'], .table-wrap .tbl thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 }
+.seg.basis { flex: none; }
+.seg.basis button { white-space: nowrap; }

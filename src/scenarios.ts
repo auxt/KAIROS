@@ -17,6 +17,7 @@ export const DEFAULT_PARAMS: Params = {
   society: { meaning: 1, passivity: 0.3, motivation: 1, fertility: 0 },
   politics: { mode: 'emergent', volatility: 1, decideYear: 2028, decisions: {}, pins: {} },
   demo: { tfrLong: 1.45, rebound: 0.4, tfrSpeed: 35, tfrAsi: 0, leTrend: 0.12, leAsi: 0.3, medLag: 8, leMax: 105, health: 0.6, oldWork: 0.5, pensionIdx: 0.5 },
+  ppp: { catchUp: 0.25 },
   commod: { evSpeed: 1, shock: 1.2, recycle: 1, subst: 1, deplete: 1, diversify: 1, goldFear: 1, goldBeta: 0.5 },
   space: {
     on: true, launch0: 3000, learn: 0.2, reuseYear: 2030, reuseFactor: 0.5, floor: 100, capGrowth: 0.22, asiBoost: 0.5,

@@ -87,6 +87,21 @@ check(refS.g.spaceEcon[9] > 1.0 && refS.g.spaceEcon[9] < 1.7, `space economy 203
   check(ban.metrics.gdpMult < def.metrics.gdpMult, 'a Chinese export ban costs world output');
 }
 
+console.log('\nGDP at purchasing-power parity');
+{
+  const o = simulate(presetParams('emergent'));
+  const us = REGIONS.indexOf('US');
+  check(Math.abs(o.g.worldGdpPpp[0] - 202) < 15, `world GDP at PPP starts near the IMF's ~$211 tn (got ${o.g.worldGdpPpp[0].toFixed(0)})`);
+  check(REGIONS.every((_, i) => Math.abs(o.r.gdpPpp[i][0] / o.r.gdp[i][0] - CAL[i].ppp) < 1e-6), 'PPP ratios start at the IMF 2025 values');
+  check(o.r.pli[us].every((v) => v === 1), 'US price level is 1 throughout (international dollars are US dollars)');
+  const cn = REGIONS.indexOf('CN');
+  check(o.r.pli[cn][o.years.length - 1] > o.r.pli[cn][0], 'China’s price level rises as it catches up with the US');
+  const flat = presetParams('emergent'); flat.ppp = { catchUp: 0 };
+  const f = simulate(flat);
+  check(REGIONS.every((_, i) => Math.abs(f.r.pli[i][f.years.length - 1] - f.r.pli[i][0]) < 1e-9), 'with no catch-up, price gaps stay fixed');
+  check(f.g.worldGdp[60] === o.g.worldGdp[60], 'PPP reporting does not change the model’s path');
+}
+
 const P = presetParams('emergent');
 const a = simulate(P), b = simulate(P);
 check(a.g.worldGdp[50] === b.g.worldGdp[50], 'same seed, same history');

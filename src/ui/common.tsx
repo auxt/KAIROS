@@ -85,6 +85,21 @@ export function Toggle({ label, sub, checked, onChange }: { label: string; sub?:
     </label>
   );
 }
+/** How GDP levels are shown: market exchange rates or purchasing-power parity (international dollars). */
+export type Basis = 'mer' | 'ppp';
+interface GdpVars { gdp: 'gdp' | 'gdpPpp'; pc: 'gdpPc' | 'gdpPcPpp'; w: 'worldGdp' | 'worldGdpPpp'; wpc: 'worldGdpPc' | 'worldGdpPcPpp'; unit: string; pcUnit: string; tag: string }
+export const GDPV: Record<Basis, GdpVars> = {
+  mer: { gdp: 'gdp', pc: 'gdpPc', w: 'worldGdp', wpc: 'worldGdpPc', unit: '$ tn at market rates', pcUnit: '$ at market rates', tag: 'market rates' },
+  ppp: { gdp: 'gdpPpp', pc: 'gdpPcPpp', w: 'worldGdpPpp', wpc: 'worldGdpPcPpp', unit: 'international $ tn at PPP', pcUnit: 'international $ at PPP', tag: 'PPP' }
+};
+export function BasisToggle({ basis, setBasis }: { basis: Basis; setBasis?: (b: Basis) => void }) {
+  if (!setBasis) return null;
+  return (
+    <div className="seg basis" role="group" aria-label="GDP at market exchange rates or purchasing-power parity">
+      {([['mer', 'Market rates'], ['ppp', 'PPP']] as [Basis, string][]).map(([v, l]) => <button key={v} className={basis === v ? 'on' : ''} aria-pressed={basis === v} onClick={() => setBasis(v)}>{l}</button>)}
+    </div>
+  );
+}
 export function Seg<T extends string>({ label, value, options, onChange }: { label?: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="seg-wrap">

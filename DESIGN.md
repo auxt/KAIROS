@@ -128,6 +128,12 @@ Factor shares follow from the CES: human wages, AI income, robot income, capital
 - **Debris.** The annual Kessler-cascade hazard is 0.1% × (mass in low orbit ÷ 2026 mass)^0.4, at most one cascade every eight years. A cascade destroys 40% of orbital compute and 20% of space solar, raises launch costs by up to 40% for six years and pauses orbital build-out.
 - **Macro links.** Orbital infrastructure is AI capex and space solar is power capex. Launch and hardware margins (25%) go to the provider regions. Lunar and Mars programmes are government spending by their funders. Orbital compute adds AI supply that needs no grid. ASI-era robotics (`asiBoost`, default 0.5 × physical progress) speeds learning, launch build-up, orbital and solar ramps, programmes and mining.
 
+**GDP at purchasing-power parity** (reporting only; the model runs at market exchange rates in 2025 dollars).
+
+- **Starting ratios.** PPP GDP ÷ market-rate GDP for 2025, from the IMF World Economic Outlook database (accessed 4 December 2026), summed over each region's member countries: US 1.00, EU 1.39, OAE 1.14, JKT 1.73, CN 2.09, LATAM 2.12, MENA 2.69, EURASIA 2.86, SSA 3.45, ASIA+ 3.48, IN 4.44. The eleven regions add up to the IMF world total ($210.8 tn); Syria, Cuba and Eritrea have no 2025 values and are left out.
+- **Price levels move with relative income** (Penn / Balassa–Samuelson effect). A region's price level relative to the US is PLI = PLI₀ × (y/y₀)^(b/(1+b)), where y is GDP per person at market rates relative to the US and b (`ppp.catchUp`, default 0.25) is the elasticity of the price level to relative income measured at PPP. In the 2025 IMF cross-section b is ≈0.2 unweighted (181 countries above one million people) and ≈0.4 population-weighted; within countries from 2000 to 2025 it was ≈0.08, held down by the strong dollar. The price level is kept between 0.1 and 1.6 of the US level.
+- **Outputs.** `gdpPpp`, `gdpPcPpp` and `pli` by region; `worldGdpPpp` and `worldGdpPcPpp`. The dashboard switch changes levels and shares; the headline growth multiples stay at market rates.
+
 ## 3. Branches
 
 | Branch | Rule (in order) |

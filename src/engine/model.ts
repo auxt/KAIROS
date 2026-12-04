@@ -1003,6 +1003,19 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     g.worldGdp[t] = Ysum; YwPrev = Ysum;
     g.spaceShare[t] = g.spaceEcon[t] / Ysum;
     g.sbspShare[t] = (g.sbspGw[t] * 7.9) / Math.max(1, elecDemWorld - powerShortWorld); g.worldGrowth[t] = t > 0 ? Ysum / g.worldGdp[t - 1] - 1 : 0.03; g.worldPop[t] = popSum; g.worldGdpPc[t] = (Ysum / popSum) * 1e6;
+    // Purchasing-power parity: each region's price level relative to the US moves with its relative
+    // income (Penn / Balassa–Samuelson effect). b is the elasticity in PPP-income terms; in market-rate
+    // income terms it is b/(1+b). US prices define the international dollar, so the US level stays 1.
+    {
+      const bm = P.ppp.catchUp / (1 + P.ppp.catchUp), us = IDX.US;
+      let Yp = 0;
+      for (let i = 0; i < NR; i++) {
+        const rel = r.gdpPc[i][t] / r.gdpPc[us][t], rel0 = r.gdpPc[i][0] / r.gdpPc[us][0];
+        const pli = i === us ? 1 : clamp((1 / CAL[i].ppp) * Math.pow(Math.max(1e-6, rel / rel0), bm), 0.1, 1.6);
+        r.pli[i][t] = pli; r.gdpPpp[i][t] = r.gdp[i][t] / pli; r.gdpPcPpp[i][t] = r.gdpPc[i][t] / pli; Yp += r.gdpPpp[i][t];
+      }
+      g.worldGdpPpp[t] = Yp; g.worldGdpPcPpp[t] = (Yp / popSum) * 1e6;
+    }
     g.temp[t] = temp; g.co2[t] = co2; g.cumCo2[t] = cumCO2;
     g.chipSupply[t] = S; g.chipMarkup[t] = markupC[0]; g.computeWorld[t] = Csum; g.aiFteWorld[t] = Qsum;
     g.aiPriceW[t] = aiPrice[0] * 1e6; g.aiPriceC[t] = aiPrice[1] * 1e6; g.idleW[t] = idle[0];

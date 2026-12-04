@@ -1,5 +1,5 @@
-// KAIROS offline support. Version eea88d3b2b.
-const CACHE = 'kairos-eea88d3b2b';
+// KAIROS offline support. Version 6e54f4a180.
+const CACHE = 'kairos-6e54f4a180';
 const ASSETS = [
   "./",
   "index.html",

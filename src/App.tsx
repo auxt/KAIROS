@@ -6,6 +6,7 @@ import { merge, runSlim, type Slim } from './engine/run';
 import { REGIONS, RVARS, type EnsembleOutput, type Params, type Region, type RunOutput } from './engine/types';
 import { DEFAULT_PARAMS, PRESETS, presetParams } from './scenarios';
 import type { Theme } from './ui/charts';
+import type { Basis } from './ui/common';
 import { EnsembleView } from './ui/EnsembleView';
 import { MethodView } from './ui/MethodView';
 import { PopulationView } from './ui/PopulationView';
@@ -63,6 +64,8 @@ export function App() {
   const [params, setParams] = useState<Params>(() => (saved ? complete(saved.params) : presetParams(START)));
   const [tab, setTab] = useState<Tab>('overview');
   const [comSel, setComSel] = useState<Commod>('copper');
+  const [basis, setBasisS] = useState<Basis>(() => { try { return localStorage.getItem('kairos:basis') === 'ppp' ? 'ppp' : 'mer'; } catch { return 'mer'; } });
+  const setBasis = (b: Basis) => { setBasisS(b); try { localStorage.setItem('kairos:basis', b); } catch { /* storage unavailable */ } };
   const [run, setRun] = useState<RunOutput | null>(null);
   const [base, setBase] = useState<RunOutput | null>(null);
   const [pinned, setPinned] = useState<{ name: string; run: RunOutput } | null>(null);
@@ -203,7 +206,7 @@ export function App() {
   const scenName = presetId === 'custom' ? 'Custom settings' : PRESETS.find((p) => p.id === presetId)?.name ?? '';
   const onRegion = (r: Region) => { setFocus(r); setDrawer(r); };
   const onCommodity = (k: Commod, open = true) => { setComSel(k); if (open) { setTab('commodities'); window.scrollTo({ top: 0 }); } };
-  const vp = run ? { run, base, pinned, theme, focus, onRegion, comSel, onCommodity } : null;
+  const vp = run ? { run, base, pinned, theme, focus, onRegion, comSel, onCommodity, basis, setBasis } : null;
 
   return (
     <div className="app">
