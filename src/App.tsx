@@ -162,11 +162,22 @@ export function App() {
     for (const [v, a] of Object.entries(run.g)) run.years.forEach((y, t) => { const x = a[t]; if (Number.isFinite(x)) rows.push(`${y},World,${v},${+x.toPrecision(6)}`); });
     return rows.join('\n');
   };
-  const download = () => {
+  // Inside a claude.ai artifact, files go through the host's downloads capability; elsewhere, a plain download.
+  const host = useRef<{ save: (r: { filename: string; data: Blob }) => Promise<unknown> } | null>(null);
+  useEffect(() => {
+    const c = (window as unknown as { claude?: { use?: (n: string) => Promise<typeof host.current> } }).claude;
+    c?.use?.('downloads').then((d) => { host.current = d; }).catch(() => { /* not available */ });
+  }, []);
+  const download = async () => {
+    const filename = `kairos-${presetId}-${params.seed}.csv`;
+    if (host.current) {
+      try { await host.current.save({ filename, data: new Blob([csv()]) }); } catch (e) { if ((e as { code?: string })?.code !== 'declined') flash('Download unavailable here: use Copy CSV'); }
+      return;
+    }
     const blob = new Blob([csv()], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `kairos-${presetId}-${params.seed}.csv`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
