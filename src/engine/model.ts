@@ -9,6 +9,7 @@
 // H100-equivalents (H100e), robots in millions, electricity in TWh, CO2 in Gt, prices per worker-equivalent
 // (FTE) in $ million a year (so a marginal product in $T per million FTE needs no conversion).
 import { Rng } from './rng';
+import { EXPOSE, KI, makeCommodities, nuclear0, nuclearNew, stepCommodities } from './commodities';
 import { CAL } from './regions';
 import { TEMPLATES } from '../scenarios';
 import {
@@ -42,6 +43,24 @@ const ELEC_PRICE0 = 0.00008; // $M per MWh (≈ $80)
 const S0 = 28; // chip output 2026, M H100e a year
 const C0 = 15; // installed AI compute, start of 2026, M H100e
 const RP0 = 0.15; // general-purpose robot output 2026, M a year
+
+// ---- space economy (sources: Space economy scenario assumptions report, Dec 2026)
+const SPACE_ECON0 = 0.74; // $T, 2026 (Space Foundation: $686B in 2025, +8%)
+const CUM_MASS0 = 25000; // t launched to orbit since 1957, start of 2026
+const LAUNCH_CAP0 = 3200; // t a year of launch capacity, 2026 (≈2,700 t flown in 2025)
+const BASE_MASS0 = 2800; // t a year launched for today's satellite economy
+const LEO_MASS0 = 12000; // t of hardware in low orbit, 2026
+const ODC_LIFE = 5; // years: orbital hardware is not repaired
+const SAT_HW0 = 12000; // $/kW for solar arrays, radiators, bus and links at first commercial use; −15% per doubling
+const SBSP_HW0 = 8000; // $/kW for a first space-solar plant, excluding launch; −15% per doubling
+const RECTENNA = 1000; // $/kW for the ground receiver and grid connection
+const MARS_PERIOD = 2.135; // years between Earth–Mars launch windows (780 days)
+// who builds launchers and space hardware, by bloc; who funds lunar and Mars programmes; where space-solar receivers go
+const SPACE_PROV_W: [Region, number][] = [['US', 0.85], ['EU', 0.06], ['EAA', 0.04], ['IN', 0.03], ['OAE', 0.02]];
+const SPACE_PROV_C: [Region, number][] = [['CN', 0.92], ['REU', 0.08]];
+const MOON_FUND: [Region, number][] = [['US', 0.5], ['CN', 0.3], ['EU', 0.07], ['EAA', 0.05], ['IN', 0.04], ['REU', 0.02], ['MENA', 0.02]];
+const MARS_FUND: [Region, number][] = [['US', 0.7], ['CN', 0.25], ['MENA', 0.03], ['EU', 0.02]];
+const SBSP_SITE: Record<Region, number> = { US: 0.08, EU: 0.1, CN: 0.6, IN: 0.03, EAA: 0.1, OAE: 0.06, REU: 0, MENA: 0.03, SSA: 0, LAM: 0, SEA: 0 };
 
 export interface EngineHooks { onYear?: (t: number, H: number) => void }
 
@@ -80,6 +99,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
   const wcPeak = f64(), wageRef = f64(), b90pc0 = f64(), top0 = f64(), gservpc0 = f64(), engaged0 = f64(), ls0 = f64(), wcp0 = f64();
   const wHist: number[][] = Array.from({ length: NR }, () => []);
   const Disc = new Float64Array(NR); // discouraged: left the labour force after long joblessness
+  const LE0 = f64(), yo = f64(), p2eff = f64(); // 2026 life expectancy; share of 65+ still in midlife health; their participation
   const physOut = f64(), physOut0 = f64();
   const cAdj = f64(), otherSpend = f64(), fiscAdj = f64(), debt0 = f64(), lastY = f64(), gYhist: number[][] = Array.from({ length: NR }, () => []);
   const aiDemPrev = [0, 0];
@@ -87,16 +107,33 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
   const pending = new Float64Array(NR); // AI and robot load waiting for power, TWh
   const gated = [0, 0]; // share of desired new compute held back by power, by pool
   const exPrev: number[][] = [[1, 1], [1, 1]]; // excess-demand ratio for chips, lagged two years, by pool
-  let V = 1, Pf = 1, kw = KW0, cnShare = 0.08, Rprod = RP0, cumRobots = 0.3, Mcap = 1, cumCO2 = 0, temp = 1.4;
-  let minScar = 1;
-  const minHist: number[] = [];
+  let V = 1, Pf = 1, kw = KW0, cnShare = 0.08, Rprod = RP0, cumRobots = 0.3, cumCO2 = 0, temp = 1.4;
+  let minScar = 1, westScar = 1;
+  // commodity markets (oil to gold), nuclear fleet, and the year's power-sector flows they need
+  const com = makeCommodities(P, T);
+  let comS = com.state;
+  const Enuc = nuclear0();
+  const fossilGenR = new Float64Array(NR), onsiteR = new Float64Array(NR);
+  let powerAddW = 0, cleanAddW = 0, chipGwY = 0;
+  // space state
+  const SP = P.space;
+  const rngSpace = new Rng(P.seed, 4);
+  let launchCost = SP.launch0, learnMult = 1, cumMass = CUM_MASS0, launchCap = LAUNCH_CAP0, orbitMass = LEO_MASS0, kessAge = 99;
+  const Corb = [0, 0]; // AI compute in orbit by pool, M H100e
+  let orbCumGw = 0.05, odcAddCap = 0.05, odcAvail = 0, sbspCumGw = 0.1, sbspAddCap = 0.1, sbspAvail = 0, sbspLcoe = NaN;
+  let moonPop = 0, moonCumPY = 10, marsPop = 0, marsShips = 0, nextWindow = 2028.95, pgm = 0, lunarWater = 0, spaceMfg = 0, spaceEcon = SPACE_ECON0, launchMassY = 0;
+  const sbspGw = new Float64Array(NR);
+  const spaceRent = new Float64Array(NR), spaceGov = new Float64Array(NR);
+  let Yw0all = 0;
+  for (const c of CAL) Yw0all += c.gdp;
+  let YwPrev = Yw0all;
   let stopped: number | null = null;
   const firsts: Record<string, boolean> = {};
 
   for (let i = 0; i < NR; i++) {
     const c = CAL[i];
     P0[i] = c.pop * c.s014; P2[i] = c.pop * c.s65; P1[i] = c.pop - P0[i] - P2[i];
-    TFR[i] = c.tfr; LE[i] = c.le;
+    TFR[i] = c.tfr; LE[i] = c.le; LE0[i] = c.le; p2eff[i] = c.p2;
     Y0[i] = c.gdp; K0[i] = c.ky * c.gdp; K[i] = K0[i]; A[i] = 1;
 
     sC[i] = (c.phic * c.prem) / (c.phic * c.prem + 1 - c.phic);
@@ -142,15 +179,16 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     const fAsi = P.asi.fte * Math.pow(1.03, Math.max(0, year - P.asi.year - P.asi.takeoff));
     return year < P.asi.year ? fRef : fRef + scurve(year, P.asi.year, P.asi.takeoff) * Math.max(0, fAsi - fRef);
   }
-  function demoStep(i: number, p0: Float64Array, p1: Float64Array, p2: Float64Array, tfr: number, le: number, mig: number, yr: number) {
+  function demoStep(i: number, p0: Float64Array, p1: Float64Array, p2: Float64Array, tfr: number, le: number, mig: number, yr: number, med = 0) {
     const c = CAL[i];
     const births = tfr * p1[i] * 0.01 * c.birthF;
-    const tr1 = c.tr1 + (1 / 50 - c.tr1) * (1 - Math.exp(-yr / 30));
-    const m0 = c.key === 'SSA' ? 0.006 : c.key === 'IN' || c.key === 'SEA' || c.key === 'MENA' ? 0.003 : 0.001;
-    const d2 = 1 / Math.max(8, le - 52);
+    const tr1 = c.tr1 + (1 / 50 - c.tr1) * (1 - Math.exp(-yr / 40));
+    // child and working-age mortality fall with income convergence and, later, with AI-accelerated medicine
+    const m0 = (c.key === 'SSA' ? 0.006 : c.key === 'IN' || c.key === 'SEA' || c.key === 'MENA' ? 0.003 : 0.001) * Math.pow(0.985, yr) * (1 - 0.6 * med);
+    const d2 = 1 / Math.max(8, le - 52); // the 65+ group's death rate: one over remaining years at 65
     const a01 = p0[i] / 15, a12 = p1[i] * tr1;
     p0[i] += births - a01 - m0 * p0[i];
-    p1[i] += a01 - a12 - c.m1 * p1[i] + mig;
+    p1[i] += a01 - a12 - c.m1 * (1 - 0.6 * med) * p1[i] + mig;
     p2[i] += a12 - d2 * p2[i];
   }
 
@@ -209,6 +247,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     const aP = asiOn && year >= P.asi.year ? scurve(year, P.asi.year, P.asi.takeoff) : 0;
     const apP = asiOn && year >= P.asi.year ? scurve(year, P.asi.year + P.asi.physLag, P.asi.physTakeoff) : 0;
     const sciP = asiOn && year >= P.asi.year ? scurve(year, P.asi.year + P.asi.sciLag, 8) : 0;
+    // medicine moves slower than science: discovery, trials, approval and roll-out
+    const medP = asiOn && year >= P.asi.year ? scurve(year, P.asi.year + P.demo.medLag, 15) : 0;
     const fte = fteAt(year);
     const ramp = Math.min(1, t / 24);
     const cogRefP = P.ai.cog0 + (P.ai.cogRef - P.ai.cog0) * ramp;
@@ -216,6 +256,56 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     const cogT = cogRefP + aP * Math.max(0, P.asi.cogCeil - cogRefP);
     const physT = physRefP + apP * Math.max(0, P.asi.physCeil - physRefP);
     const rFte = Math.min(0.6, P.ai.robotFte0 + 0.01 * t) + apP * Math.max(0, P.ai.robotFteAsi - 0.6);
+
+    // ---------------- space: launch price and the mass budget for this year
+    const boostP = SP.asiBoost * apP; // ASI-era robotics speeds space hardware once physical automation matures
+    const kessF = kessAge < 6 ? 1 + 0.4 * (1 - kessAge / 6) : 1; // a debris cascade raises costs for some years
+    launchCost = Math.max(SP.floor, SP.launch0 * (1 - (1 - SP.reuseFactor) * scurve(year, SP.reuseYear, 6)) * learnMult) * kessF;
+    const spaceGrow = Math.pow(YwPrev / Yw0all, 1) * Math.pow(1.02, Math.min(t, 14)); // satellite services: world output plus a digital-services catch-up to 2040
+    const baseMass = BASE_MASS0 * spaceGrow * Math.pow(launchCost / SP.launch0, -0.4);
+    // the Moon: crewed landings resume ~9 years before continuous presence; budget buys people as costs fall
+    let moonMass = 0, marsMass = 0, moonSpend = 0, marsSpend = 0;
+    if (SP.on && SP.moon.on) {
+      if (year === SP.moon.base - 9) ev(year, 'World', 'space', 'First crewed lunar landing since 1972');
+      moonSpend = SP.moon.budget * Yw0all * Math.pow(YwPrev / Yw0all, 0.7); // $T; programmes grow slower than the economy
+      if (year >= SP.moon.base) {
+        if (moonPop === 0) { moonPop = 4; ev(year, 'World', 'space', 'Continuous crew on the Moon'); }
+        // cost per person-year: habitat, operations and lander amortisation (learning on person-years) plus resupply mass
+        const cpp = 500 * Math.pow(moonCumPY / 10, -Math.log2(1 / 0.8)) + (4 * 6 * launchCost) / 1e3; // $M
+        const target = (0.3 * moonSpend * 1e6) / Math.max(20, cpp);
+        const up = Math.max(3, 0.15 * moonPop) * (1 + boostP);
+        moonPop = clamp(moonPop + clamp(target - moonPop, -0.2 * moonPop, up), 2, 1e7);
+        moonCumPY += moonPop;
+        lunarWater = year >= SP.moon.base + 3 ? moonPop * 8 * (1 + 4 * boostP) : 0;
+        moonMass = (moonPop * 14 + 50) * 6; // resupply and cargo to the surface, in low-orbit-equivalent tonnes
+        if (moonPop >= 100 && !firsts.moon100) { firsts.moon100 = true; ev(year, 'World', 'space', '100 people living on the Moon'); }
+      } else if (year >= SP.moon.base - 9) moonMass = 300;
+    }
+    // Mars: ships leave every launch window (~26 months); each lands ~100 t and needs ~13 launches' worth of propellant
+    if (SP.on && SP.mars.on) {
+      marsSpend = SP.mars.budget * Yw0all * Math.pow(YwPrev / Yw0all, 0.7);
+      if (year === SP.mars.crew - 8) ev(year, 'World', 'space', 'First uncrewed Starship-class landing on Mars');
+      marsPop *= Math.pow(0.97, 1); // deaths and returns
+      if (year + 1 > nextWindow) {
+        nextWindow += MARS_PERIOD;
+        if (year >= SP.mars.crew) {
+          const perShip = (1300 * launchCost) / 1e9 + 0.3; // $B: propellant launches + ship
+          const affordable = (marsSpend * 1e3 * MARS_PERIOD) / perShip;
+          marsShips = marsShips === 0 ? 2 : Math.min(affordable, marsShips * (1.35 + 0.4 * boostP));
+          const arrive = marsShips * 4; // about one ship in five carries ~20 people
+          if (marsPop < 1 && arrive > 0) ev(year, 'World', 'space', `First crew lands on Mars (${Math.round(arrive)} people)`);
+          marsPop += arrive;
+          marsMass = (marsShips * 1300) / MARS_PERIOD;
+          if (marsPop >= 1000 && !firsts.mars1k) { firsts.mars1k = true; ev(year, 'World', 'space', '1,000 people on Mars'); }
+        }
+      } else if (marsShips > 0) marsMass = (marsShips * 1300) / MARS_PERIOD;
+    }
+    // what is left of this year's launch capacity for orbital data centres and space solar
+    const freeMass = Math.max(0, launchCap - baseMass - moonMass - marsMass);
+    odcAvail = 0.75 * freeMass; sbspAvail = freeMass - odcAvail;
+    const cnLaunch = 0.15 + 0.2 * (1 - Math.exp(-t / 15)); // China's share of world launch capacity
+    // materials made in space (lunar regolith and water, asteroid metal) replace part of what is launched from Earth
+    const isf = SP.on && SP.mining.on ? (0.15 + 0.45 * boostP) * logistic((year - SP.mining.start - 10) / 4) : 0;
 
     // ---------------- policy levers for this year
     for (let i = 0; i < NR; i++) {
@@ -240,22 +330,36 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const speed = t === 0 ? 1 : 0.35; // reforms phase in over about three years
       for (const k of LEVER_KEYS) lev[i][k] += (target[k] - lev[i][k]) * (k === 'hours' ? 0.15 : speed);
     }
-    const usX = lev[IDX.US].exportCtrl, cnX = lev[IDX.CN].exportCtrl;
+    const usX = lev[IDX.US].exportCtrl;
 
     // ---------------- demography, labour supply, adoption
+    let leFront = 0;
+    for (let i = 0; i < NR; i++) leFront = Math.max(leFront, LE[i]);
     for (let i = 0; i < NR; i++) {
       const c = CAL[i];
       if (t > 0) {
         // migration: destinations restrict inflows under protectionist-populist governments
         const mig = c.mig > 0 && regime[i] === 'POP' ? c.mig * 0.4 : c.mig;
-        demoStep(i, P0, P1, P2, TFR[i], LE[i], mig, t);
-        LE[i] += 0.12 + 0.25 * sciP; // AI-accelerated medicine adds up to 0.25 years a year
-        const tTarget = 1.55 + (c.tfr - 1.55) * Math.exp(-t / 35);
-        TFR[i] += 0.05 * (clamp(tTarget + P.society.fertility * 0.4 * (Wb[i] - 1), 0.8, 6) - TFR[i]);
+        const access = clamp(adopt[i] + 0.3, 0, 1); // new medicine reaches poorer regions later
+        demoStep(i, P0, P1, P2, TFR[i], LE[i], mig, t, medP * access);
+        // life expectancy: the frontier trend, catch-up by lagging regions, and AI-accelerated medicine near a soft ceiling
+        const room = clamp(1 - (LE[i] - 80) / Math.max(5, P.demo.leMax - 80), 0, 1);
+        LE[i] += P.demo.leTrend * clamp(1 - (LE[i] - 84) / 16, 0.3, 1.2) + 0.006 * Math.max(0, leFront - LE[i]) + P.demo.leAsi * medP * access * room;
+        // fertility: regions above the long-run level decline toward it; very-low-fertility regions recover only part of the way
+        const L = clamp(P.demo.tfrLong + P.demo.tfrAsi * aP, 0.6, 3);
+        const tLong = c.tfr > L ? L : c.tfr + P.demo.rebound * (L - c.tfr);
+        const tTarget = tLong + (c.tfr - tLong) * Math.exp(-t / Math.max(5, P.demo.tfrSpeed));
+        TFR[i] += 0.15 * (clamp(tTarget + P.society.fertility * 0.4 * (Wb[i] - 1), 0.6, 6) - TFR[i]);
         hc[i] *= 1.004;
         hours[i] += 0.15 * (lev[i].hours - hours[i]);
       }
-      LF[i] = Math.max(0.2 * P1[i], (c.p1 * P1[i] + c.p2 * P2[i]) * motiv[i] - Disc[i]);
+      // healthy longevity: extra healthy years at 65 keep a growing share of the 65+ group in midlife health and activity
+      {
+        const r65 = Math.max(8, LE[i] - 52), r650 = Math.max(8, LE0[i] - 52);
+        yo[i] = clamp((P.demo.health * Math.max(0, r65 - r650)) / r65, 0, 0.85);
+        p2eff[i] = c.p2 + yo[i] * Math.max(0, P.demo.oldWork * c.p1 - c.p2);
+      }
+      LF[i] = Math.max(0.2 * P1[i], (c.p1 * P1[i] + p2eff[i] * P2[i]) * motiv[i] - Disc[i]);
       const u = c.u0 + Ust[i] / Math.max(1, LF[i]) + ucyc[i];
       E[i] = LF[i] * (1 - clamp(u, 0, 0.6));
       Lc[i] = E[i] * phic[i] * hours[i] * hc[i];
@@ -304,7 +408,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       utilNew[i] = newDem > 0 ? Math.max(0.2, 1 - sfNew / newDem) : 1;
       onsite[i] = Math.max(0, (utilNew[i] - (1 - sfNew / Math.max(1e-9, newDem)))) * newDem;
       Efac[i] = Math.pow(clamp(1 - sfBase / baseDem[i], 0.3, 1), 0.6);
-      elecP[i] += 0.3 * (1 + 3 * Math.max(0, dem / cap - 0.97) - elecP[i]);
+      // scarcity of capacity, plus fuel costs for the fossil share (gas and coal prices relative to 2026)
+      elecP[i] += 0.3 * (1 + 3 * Math.max(0, dem / cap - 0.97) + 0.4 * (Efo[i] / cap) * (comS.fuelIdx[i] - 1) - elecP[i]);
       r.elecDemand[i][t] = dem; r.elecSupply[i][t] = cap; r.elecServed[i][t] = dem - sf; r.elecPrice[i][t] = elecP[i];
       r.dcShare[i][t] = (c.dc * 0.65 * Math.pow(1.03, t) + aiDem[i] * utilNew[i]) / Math.max(1, dem - sf);
       r.aiElecShare[i][t] = (aiDem[i] * utilNew[i]) / Math.max(1, dem - sf);
@@ -317,6 +422,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     const annualPerH100e = (i: number) => (HW0 / chipPerf + INFRA_PER_KW * kw) * (Math.max(0.02, r_(i)) + 1 / P.compute.life + 0.02) + kw * 8.76 * 0.8 * ELEC_PRICE0 * elecP[i];
     const supplyFte = [0, 0];
     for (let i = 0; i < NR; i++) supplyFte[POOL[i]] += Chost[i] * utilNew[i] * fte;
+    for (let pool = 0; pool < 2; pool++) supplyFte[pool] += Corb[pool] * 0.95 * fte;
     const demCost = f64();
     const pCost = [0, 0];
     for (let pool = 0; pool < 2; pool++) {
@@ -383,7 +489,10 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
 
     // ---------------- investment decisions
     // robots: demand at user cost (holding AI at its current level)
-    const robotPrice = Math.max(P.robots.priceFloor * (1 + 0.5 * Math.max(0, minScar - 1)), ROBOT_PRICE0 * Math.pow(cumRobots / 0.3, -Math.log2(1 / (1 - P.robots.learn))));
+    // material costs: the world composite, and what Western-exposed buyers pay under China's export controls
+    const msMix = 0.5 * (minScar + westScar);
+    const scarR = (i: number) => minScar * (1 + EXPOSE[CAL[i].key] * (westScar / Math.max(1e-9, minScar) - 1));
+    const robotPrice = Math.max(P.robots.priceFloor * (1 + 0.5 * Math.max(0, msMix - 1)), ROBOT_PRICE0 * Math.pow(cumRobots / 0.3, -Math.log2(1 / (1 - P.robots.learn))));
     const desR = f64();
     for (let i = 0; i < NR; i++) {
       const cost = (robotPrice * (Math.max(0.02, r_(i)) + 1 / 7) + ROBOT_UPKEEP + ROBOT_MWH * ELEC_PRICE0 * elecP[i]) / Math.max(0.05, rFte);
@@ -424,7 +533,46 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       desR[i] *= ratioP[i];
       wantC[POOL[i]] += desiredC[POOL[i]] * hShare * ratioP[i];
     }
-    for (let pool = 0; pool < 2; pool++) { gated[pool] = desiredC[pool] > 0 ? 1 - wantC[pool] / desiredC[pool] : 0; desiredC[pool] = wantC[pool]; }
+    // Orbital data centres: chips in orbit need no grid. They take power-gated demand when AI revenue covers their cost,
+    // and part of ordinary demand once they are cheaper than ground data centres. Launch mass and factory ramp cap them.
+    const orbShare = [0, 0];
+    let orbGwAdd = 0;
+    const kgKw = SP.odc.kgPerKw * Math.pow(1 - 0.03 - 0.03 * boostP, Math.max(0, year - SP.odc.start)) * (1 - isf);
+    const kgKwNow = Math.max(8 * (1 - isf), kgKw);
+    const satHw = Math.max(2000, SAT_HW0 * Math.pow(orbCumGw / 0.05, -Math.log2(1 / 0.85)));
+    const orbInfra = ((launchCost * kgKwNow + satHw) * (orbCumGw > 10 ? 1 + 0.6 * Math.log10(orbCumGw / 10) : 1)) / 1e6; // $M per kW; crowded orbits cost more
+    const odcLive = SP.on && SP.odc.on && year >= SP.odc.start && kessAge >= 3;
+    if (odcLive) odcAddCap *= 1 + SP.odc.ramp + 0.3 * boostP;
+    const gwBudget = odcLive ? Math.min(odcAddCap, odcAvail / (kgKwNow * 1000)) : 0;
+    let gwLeft = gwBudget;
+    for (let pool = 0; pool < 2; pool++) {
+      const pre = desiredC[pool];
+      gated[pool] = pre > 0 ? 1 - wantC[pool] / pre : 0;
+      desiredC[pool] = wantC[pool];
+      if (!odcLive) continue;
+      const owner = pool === 0 ? IDX.US : IDX.CN;
+      const rP = Math.max(0.02, r_(owner));
+      const orbAnnual = ((HW0 / Pf) * 1.1 + kwNext * orbInfra) * (rP + 1 / ODC_LIFE + 0.02);
+      const terrAnnual = annualPerH100e(owner);
+      const rev = aiPrice[pool] * fNext;
+      const okGated = clamp((rev / orbAnnual - 1) / 0.5, 0, 1);
+      // inference near users, data sovereignty and operations keep most compute on the ground: the cost-driven switch fades
+      // as orbit approaches a third of the bloc's compute; power-gated demand can still go up, to half
+      let ground = 0;
+      for (let i = 0; i < NR; i++) if (POOL[i] === pool) ground += Chost[i];
+      const inOrbit = Corb[pool] / Math.max(1e-9, Corb[pool] + ground);
+      const cheap = (clamp(1.5 * (0.9 - orbAnnual / terrAnnual), 0, 0.2) + 0.01) * clamp((0.35 - inOrbit) / 0.1, 0, 1); // +1%: sovereign, edge and latency-tolerant uses
+      const gatedChips = Math.max(0, pre - wantC[pool]);
+      const maturity = scurve(year, SP.odc.start, 12);
+      let want = maturity * (gatedChips * okGated * clamp((0.5 - inOrbit) / 0.1, 0, 1) + wantC[pool] * cheap);
+      const poolCap = gwBudget * (pool === 0 ? 1 - cnLaunch : cnLaunch);
+      want = Math.min(want, Math.min(poolCap, gwLeft) / Math.max(1e-6, kwNext));
+      gwLeft -= want * kwNext;
+      orbGwAdd += want * kwNext;
+      const fromGated = Math.min(want, gatedChips * okGated * maturity * clamp((0.5 - inOrbit) / 0.1, 0, 1));
+      desiredC[pool] = wantC[pool] + fromGated;
+      orbShare[pool] = desiredC[pool] > 0 ? want / desiredC[pool] : 0;
+    }
     const cnImports = Math.min(Math.max(0, desiredC[1] - cnDom), (1 - usX) * 0.3 * west);
     supplyC[0] = west - cnImports; supplyC[1] = cnDom + cnImports;
     for (let pool = 0; pool < 2; pool++) {
@@ -434,12 +582,13 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       purchC[pool] = Math.min(desiredC[pool], supplyC[pool]) * finance;
       exPrev[pool].push(ratio); exPrev[pool].shift();
     }
+    chipGwY = (purchC[0] + purchC[1]) * kw; // GW of AI chips installed this year
     const purchR = f64(), capexC = f64(), chipRent = f64();
     for (let i = 0; i < NR; i++) {
       const pool = POOL[i];
       purchR[i] = ownPool[pool] > 0 ? purchC[pool] * (Cown[i] / ownPool[pool]) : 0;
       const hw = (HW0 / Pf) * markupC[pool];
-      capexC[i] = purchR[i] * (hw + INFRA_PER_KW * kw);
+      capexC[i] = purchR[i] * (hw + kw * ((1 - orbShare[pool]) * INFRA_PER_KW + orbShare[pool] * orbInfra));
     }
     // chip-maker rents: West pool to US designers and East Asian fabs, China pool to China
     for (let pool = 0; pool < 2; pool++) {
@@ -465,6 +614,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     // power: plan capacity so that demand is met after the build lag
     const capexE = f64();
     let builtWorld = 0;
+    powerAddW = 0; cleanAddW = 0;
     for (let i = 0; i < NR; i++) {
       const c = CAL[i];
       const cap = Ecl[i] + Efo[i];
@@ -475,11 +625,11 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const future = (dem + pending[i]) * Math.pow(1 + desiredGrowth, lagYrs) * 1.05;
       let inPipe = 0;
       for (let k = 0; k < pipe[i].length; k++) inPipe += pipe[i][k];
-      const maxBuild = BUILD_MAX[c.key] * P.power.build * lev[i].powerBuild * (1 + P.power.asiBoost * apP) * cap / (1 + 2 * Math.max(0, minScar - 1));
+      const maxBuild = BUILD_MAX[c.key] * P.power.build * lev[i].powerBuild * (1 + P.power.asiBoost * apP) * cap / (1 + 2 * Math.max(0, scarR(i) - 1));
       const retire = 0.012 * Efo[i];
       const add = clamp(future - cap - inPipe + retire, 0, maxBuild);
       pipe[i][Math.min(pipe[i].length - 1, lagYrs - 1)] += add;
-      capexE[i] = add * POWER_COST * (1 + Math.max(0, minScar - 1));
+      capexE[i] = add * POWER_COST * (1 + Math.max(0, scarR(i) - 1));
       builtWorld += add;
       // arrivals
       const arrive = pipe[i][0];
@@ -489,7 +639,60 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const cleanNew = clamp(CLEAN_NEW[c.key] + 0.012 * t + 0.1 * sciP, 0, 0.98) * (1 - 0.25 * rush);
       Efo[i] = Efo[i] - retire + arrive * (1 - cleanNew);
       Ecl[i] += arrive * cleanNew;
+      // part of new clean capacity is nuclear (more once AI campuses want firm power); old reactors retire slowly
+      Enuc[i] = Math.min(Ecl[i], Enuc[i] * (1 - 0.012) + arrive * cleanNew * nuclearNew(c.key, aP));
+      powerAddW += arrive; cleanAddW += arrive * cleanNew;
     }
+
+    // Space solar: grid plants once the first one is built; programmes add capacity while the cost is within reach,
+    // markets add more once it beats the value of firm clean power. Launch mass caps it.
+    let sbspTWhAdd = 0;
+    {
+      const sbspLive = SP.on && SP.sbsp.on && year >= SP.sbsp.start && kessAge >= 2;
+      const kgS = SP.sbsp.kgPerKw * Math.pow(0.98 - 0.02 * boostP, Math.max(0, year - SP.sbsp.start)) * (1 - isf);
+      const hwS = Math.max(1500, SBSP_HW0 * Math.pow(sbspCumGw / 0.1, -Math.log2(1 / 0.85)));
+      const capexKw = launchCost * Math.max(4, kgS) + hwS + RECTENNA; // $/kW
+      sbspLcoe = (capexKw * (0.05 + 1 / 25 + 0.02)) / 7.9; // $/MWh at 90% capacity factor
+      if (sbspLive) {
+        sbspAddCap *= 1.2 + 0.06 * boostP; // industrial ramp of plants a year
+        let wantGw = 0;
+        const want = f64();
+        for (let i = 0; i < NR; i++) {
+          if (!SBSP_SITE[CAL[i].key]) continue;
+          const value = 80 * elecP[i] * 1.5 * SP.sbsp.support; // $/MWh for firm clean power, with policy premium
+          // programmes build while the cost is within 3× of value; markets take the full ramp once it is below value
+          want[i] = SBSP_SITE[CAL[i].key] * sbspAddCap * (sbspLcoe < value ? 1 : sbspLcoe < 3 * value ? 0.4 : 0);
+          // receivers need land and grids need firm-power balance: at most 15% of a region's electricity from space
+          want[i] = Math.min(want[i], Math.max(0, 0.15 * r.elecDemand[i][t] - sbspGw[i] * 7.9) / 7.9);
+          wantGw += want[i];
+        }
+        const scale = wantGw > 0 ? Math.min(1, sbspAvail / (Math.max(4, kgS) * 1000 * wantGw)) : 0;
+        if (!firsts.sbsp && wantGw * scale > 0) {
+          let lead = 0;
+          for (let i = 1; i < NR; i++) if (want[i] > want[lead]) lead = i;
+          firsts.sbsp = true; ev(year, CAL[lead].key, 'space', `First grid-scale space-solar plants (${CAL[lead].short} leads)`);
+        }
+        for (let i = 0; i < NR; i++) {
+          const add = want[i] * scale;
+          if (add <= 0) continue;
+          sbspGw[i] += add; sbspCumGw += add; sbspTWhAdd += add * 7.9;
+          Ecl[i] += add * 7.9;
+          capexE[i] += add * capexKw * 1e-6; // $T
+          // launch and hardware margins to the space industry
+          for (const [reg, w] of SPACE_PROV_W) spaceRent[IDX[reg]] += 0.25 * add * capexKw * 1e-6 * w * (POOL[i] === 0 ? 1 : 0);
+          for (const [reg, w] of SPACE_PROV_C) spaceRent[IDX[reg]] += 0.25 * add * capexKw * 1e-6 * w * (POOL[i] === 1 ? 1 : 0);
+        }
+        if (sbspCumGw >= 10 && !firsts.sbsp10) { firsts.sbsp10 = true; ev(year, 'World', 'space', '10 GW of space solar delivering to grids'); }
+      }
+    }
+    // orbital data-centre hardware and launch margins
+    for (let pool = 0; pool < 2; pool++) {
+      const spend = purchC[pool] * orbShare[pool] * kw * orbInfra; // $T
+      for (const [reg, w] of pool === 0 ? SPACE_PROV_W : SPACE_PROV_C) spaceRent[IDX[reg]] += 0.25 * spend * w;
+    }
+    // lunar and Mars programmes are government spending by the funders
+    for (const [reg, w] of MOON_FUND) spaceGov[IDX[reg]] = w * moonSpend;
+    for (const [reg, w] of MARS_FUND) spaceGov[IDX[reg]] += w * marsSpend;
 
     // ---------------- incomes, government, demand
     const capRent = f64();
@@ -503,7 +706,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const publicAI = L_.publicOwn * aiRelated;
       const privK = inc.FK[i] + aiRelated - publicAI;
       capRent[i] = aiRelated;
-      const gni = Ypot[i] - inc.fee[i] + feeRev[i] + chipRent[i] + robotRent[i];
+      const gni = Ypot[i] - inc.fee[i] + feeRev[i] + chipRent[i] + robotRent[i] + spaceRent[i] + comS.tot[i];
       const adults = P1[i] + P2[i];
       const pop = P0[i] + P1[i] + P2[i];
       const uRate = c.u0 + Ust[i] / Math.max(1, LF[i]) + ucyc[i];
@@ -511,7 +714,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       // the universal transfer is an AI dividend: it reaches its full rate once AI and robot income is ~1/3 of output
       const aiShareNow = (inc.FA[i] + inc.FR[i]) / Ypot[i];
       const ubi = L_.ubi * Math.min(1, 0.15 + 2.5 * aiShareNow) * (gni / pop) * adults;
-      const pens = c.pens * Ypot[i] * ((P2[i] / pop) / c.s65) * Math.sqrt(Math.max(0.05, inc.W[i] / Ypot[i]) / c.ls);
+      const retired = P2[i] * (1 - yo[i] * P.demo.pensionIdx); // pension age rises with part of the healthy-life gain
+      const pens = c.pens * Ypot[i] * ((retired / pop) / c.s65) * Math.sqrt(Math.max(0.05, inc.W[i] / Ypot[i]) / c.ls);
       const benefits = c.ben * avgWage * (LF[i] * uRate);
       const programs = (0.02 * L_.roles + 0.01 * L_.retrain) * Ypot[i];
       const gserv = c.gserv * Ypot[i] * (sov[i] > 0 ? 0.92 : 1);
@@ -526,8 +730,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
         const want = clamp((regime[i] === 'POP' ? 0.03 : 0.06) * x + 0.06 * Math.max(0, x - 0.6), -0.02, 0.12);
         fiscAdj[i] += 0.3 * (want - fiscAdj[i]);
       }
-      const other = (otherSpend[i] - fiscAdj[i]) * Ypot[i];
-      const primary = taxL + taxK + publicAI - (gserv + pens + benefits + programs + ubi + other);
+      const other = (otherSpend[i] - fiscAdj[i]) * Ypot[i] + spaceGov[i];
+      const primary = taxL + taxK + publicAI + comS.totGov[i] - (gserv + pens + benefits + programs + ubi + other);
       // household disposable income: bottom 90% and top 10%
       const transfers = pens + benefits + ubi;
       const b90 = (1 - c.wtop) * inc.W[i] * (1 - c.tauL) + c.bown * (inc.FK[i] * (1 - c.tauK) + (aiRelated - publicAI) * (1 - aiTaxRate)) + 0.95 * transfers;
@@ -539,7 +743,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const IK = Math.max(0.02 * Ypot[i], Itot - capexC[i] - capexR[i] - capexE[i]);
       const Cons = 0.92 * b90 + (0.45 - 0.1 * bust[i]) * top;
       const robotImports = capexR[i] * (1 - c.robotProd), chipImports = capexC[i] * 0.6;
-      const NX = feeRev[i] - inc.fee[i] + chipRent[i] + robotRent[i] + robotsBuilt * robotPrice * markupR * c.robotProd - robotImports - chipImports * (c.key === 'EAA' ? 0.5 : 1);
+      const NX = feeRev[i] - inc.fee[i] + chipRent[i] + robotRent[i] + spaceRent[i] + comS.tot[i] + robotsBuilt * robotPrice * markupR * c.robotProd - robotImports - chipImports * (c.key === 'EAA' ? 0.5 : 1);
       const G = gserv + programs + other;
       if (t === 0) cAdj[i] = (Ypot[i] - (Cons + IK + capexC[i] + capexR[i] + capexE[i] + G + NX)) / Ypot[i];
       const AD = Cons + IK + capexC[i] + capexR[i] + capexE[i] + G + NX + cAdj[i] * Ypot[i];
@@ -609,7 +813,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
         // income matters with strong satiation (log income through tanh); meaning and role matter at every income level
         1 + 0.3 * Math.tanh(Math.log(Math.max(0.05, r.b90Inc[i][t])) / Math.log(8)) + 0.8 * (M[i] - 0.62) - 0.6 * Math.max(-0.05, uNow - c.u0)
         - 0.3 * (shareTop - top0[i]) + 0.08 * Math.log(Math.max(0.1, (gserv / pop) / gservpc0[i])) / Math.log(4)
-        - 0.05 * c.dmg * (temp - 1.4) - 0.04 * (elecP[i] - 1) + 0.08 * (1 - hours[i]);
+        - 0.05 * c.dmg * (temp - 1.4) - 0.04 * (elecP[i] - 1) + 0.08 * (1 - hours[i])
+        + 0.1 * Math.tanh((P.demo.health * (LE[i] - LE0[i])) / 15); // longer healthy lives
       Whist[i].push(W);
       const W3 = Whist[i].length > 3 ? Whist[i][Whist[i].length - 4] : Whist[i][0];
       const tension = Math.max(0, (W3 - W) / 3) * 10;
@@ -655,6 +860,8 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       r.regime[i][t] = REGIMES.indexOf(regime[i]);
       r.ubi[i][t] = L_.ubi; r.aiTax[i][t] = L_.aiTax; r.publicOwn[i][t] = L_.publicOwn; r.hoursPol[i][t] = L_.hours; r.roles[i][t] = L_.roles; r.regulate[i][t] = L_.regulate; r.tariff[i][t] = L_.tariff; r.powerBuild[i][t] = L_.powerBuild;
       r.pop[i][t] = pop; r.pop1564[i][t] = P1[i]; r.pop65[i][t] = P2[i]; r.tfr[i][t] = TFR[i]; r.le[i][t] = LE[i];
+      r.active65[i][t] = p2eff[i]; r.oldDep[i][t] = P2[i] / P1[i]; r.share65[i][t] = P2[i] / pop;
+      r.hale[i][t] = 0.88 * LE0[i] + P.demo.health * (LE[i] - LE0[i]); // healthy life expectancy (≈88% of LE in 2026)
       r.autoCog[i][t] = thc[i]; r.autoPhys[i][t] = thp[i];
       r.aiFte[i][t] = Qc[i]; r.aiFteRatio[i][t] = Qc[i] / Math.max(1, Lc[i]);
       r.robots[i][t] = R[i]; r.computeHost[i][t] = Chost[i]; r.computeOwn[i][t] = Cown[i];
@@ -685,36 +892,35 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     // ---------------- stocks and global markets
     // compute stocks and hosting
     for (let i = 0; i < NR; i++) { Cown[i] *= 1 - 1 / P.compute.life; Chost[i] *= 1 - 1 / P.compute.life; }
+    for (let pool = 0; pool < 2; pool++) { Corb[pool] = Corb[pool] * (1 - 1 / ODC_LIFE) + purchC[pool] * orbShare[pool]; }
     for (let i = 0; i < NR; i++) {
       Cown[i] += purchR[i];
+      const ground = purchR[i] * (1 - orbShare[POOL[i]]);
       if (i === IDX.US) {
         const short = 1 - utilNew[i];
         const off = clamp(0.06 + 0.8 * short, 0, 0.6);
-        Chost[i] += purchR[i] * (1 - off);
-        for (const [reg, w] of OFFSHORE) Chost[IDX[reg]] += purchR[i] * off * w;
-      } else Chost[i] += purchR[i];
+        Chost[i] += ground * (1 - off);
+        for (const [reg, w] of OFFSHORE) Chost[IDX[reg]] += ground * off * w;
+      } else Chost[i] += ground;
     }
     // chip supply: volume follows lagged excess demand; performance per chip and energy efficiency improve (decaying)
     const exW = exPrev[0][0];
     const gBase = P.compute.fabGrowth * Math.exp(-t / 12) + 0.03;
-    const gVol = (gBase + (Math.max(gBase, P.compute.fabMax) - gBase) * clamp((exW - 1) / 2, 0, 1)) / (1 + 2 * Math.max(0, minScar - 1)) - 0.5 * (bust[IDX.US] > 0 ? 0.3 : 0);
+    const gVol = (gBase + (Math.max(gBase, P.compute.fabMax) - gBase) * clamp((exW - 1) / 2, 0, 1)) / (1 + 2 * Math.max(0, westScar - 1)) - 0.5 * (bust[IDX.US] > 0 ? 0.3 : 0);
     V *= 1 + gVol;
     Pf *= 1 + P.compute.perfGrowth * Math.exp(-t / 15);
     kw *= 1 - P.compute.effGain * Math.exp(-t / 15);
     cnShare = Math.min(0.45, cnShare + 0.012 * (1 + usX + 0.5 * aP));
     // robot production capacity: grows with excess demand, faster once robots can build robots
-    const gR = clamp(0.15 + 0.5 * (robotRatio - 1), -0.1, (P.robots.prodGrowthMax * (1 + P.robots.selfRep * apP)) / (1 + Rprod / (60 * (1 + 4 * apP)))) / (1 + 2 * Math.max(0, minScar - 1));
+    const gR = clamp(0.15 + 0.5 * (robotRatio - 1), -0.1, (P.robots.prodGrowthMax * (1 + P.robots.selfRep * apP)) / (1 + Rprod / (60 * (1 + 4 * apP)))) / (1 + 2 * Math.max(0, 0.5 * (minScar + westScar) - 1));
     Rprod *= 1 + gR;
     cumRobots += robotsBuilt;
-    // critical minerals: demand from the economy, power build, chips and robots; supply responds with a lag
-    let Yw = 0, Yw0 = 0;
-    for (let i = 0; i < NR; i++) { Yw += Yact[i]; Yw0 += Y0[i]; }
-    const minDem = 0.8 * Math.pow(Yw / Yw0, 0.5) + 0.12 * (builtWorld / 1100) + 0.02 * ((purchC[0] + purchC[1]) / S0) / Math.pow(Pf, 0.5) + (0.005 * robotsBuilt) / (1 + sciP);
-    minHist.push(minDem / Mcap);
-    const lagged = minHist.length > P.minerals.lag ? minHist[minHist.length - 1 - P.minerals.lag] : 1;
-    Mcap *= 1 + Math.min(0.06, P.minerals.growth + clamp(P.minerals.elasticity * (lagged - 1) * 1.5, -0.02, 0.06) + P.minerals.asiBoost * sciP);
-    minScar = minDem / Mcap;
-    const westScar = minScar * (1 + 0.3 * cnX * Math.exp(-t / 8));
+    // space mining: platinum-group metals first; they join PGM supply in the commodity block (~360 t a year are mined on Earth)
+    if (SP.on && SP.mining.on && year >= SP.mining.start) {
+      const pgmPrev = pgm;
+      pgm = pgm === 0 ? 0.5 : Math.min(400, pgm * (1.15 + 0.1 * boostP));
+      if (pgmPrev === 0) ev(year, 'World', 'space', 'First asteroid metals delivered to Earth');
+    }
     // climate
     let co2 = 0;
     for (let i = 0; i < NR; i++) {
@@ -725,6 +931,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       const power0 = c.elec * (1 - c.clean) * c.ef / 1000;
       const nonPower = Math.max(0, c.co2 - power0) * Math.pow(Math.max(0.2, Yact[i] / Y0[i]), 0.45) * Math.pow(1 - (0.02 + 0.02 * sciP + (regime[i] === 'REF' ? 0.01 : 0)), t);
       const e = (fossilGen * c.ef * Math.pow(0.995, t) + onsite[i] * 0.45) / 1000 + nonPower;
+      fossilGenR[i] = fossilGen; onsiteR[i] = onsite[i];
       r.co2[i][t] = e;
       co2 += e;
     }
@@ -748,6 +955,43 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       }
     }
 
+    // ---------------- space: mass launched, learning, capacity, debris
+    {
+      const orbGwNow = (Corb[0] + Corb[1]) * kw;
+      orbCumGw = Math.max(orbCumGw, 0.05) + orbGwAdd;
+      if (orbGwNow >= 1 && !firsts.odc1) { firsts.odc1 = true; ev(year, 'World', 'space', '1 GW of AI compute in orbit'); }
+      const sbspMass = sbspTWhAdd > 0 ? (sbspTWhAdd / 7.9) * Math.max(4, SP.sbsp.kgPerKw) * 1000 : 0;
+      launchMassY = baseMass + moonMass + marsMass + orbGwAdd * kgKwNow * 1000 + sbspMass;
+      const prevCum = cumMass;
+      cumMass += launchMassY;
+      learnMult *= Math.pow(cumMass / prevCum, -Math.log2(1 / (1 - (SP.learn + 0.06 * boostP))));
+      const pull = launchMassY / Math.max(1, launchCap);
+      launchCap *= 1 + clamp(1.2 * pull - 1 + 0.08, 0.03, 0.03 + (SP.capGrowth + 0.15 * boostP) * Math.exp(-t / 25));
+      // hardware in low orbit: satellites deorbit after ~6 years; orbital data centres after their 5-year life
+      orbitMass = orbitMass * (5 / 6) + baseMass * 0.8 + orbGwAdd * kgKwNow * 1000 + sbspMass * 0.3;
+      const hz = SP.on ? Math.min(0.04, 0.001 * SP.debris * Math.pow(orbitMass / LEO_MASS0, 0.4)) : 0;
+      kessAge++;
+      if (SP.on && kessAge > 8 && rngSpace.uniform() < hz) {
+        kessAge = 0;
+        Corb[0] *= 0.6; Corb[1] *= 0.6; orbitMass *= 0.7;
+        for (let i = 0; i < NR; i++) { const lost = sbspGw[i] * 0.2; sbspGw[i] -= lost; Ecl[i] = Math.max(0, Ecl[i] - lost * 7.9); }
+        ev(year, 'World', 'space', 'Kessler cascade in low orbit: 40% of orbital compute lost, launches slowed');
+      }
+      g.debrisRisk[t] = hz;
+      // the size of the space economy: today's satellite services plus the new lines
+      let sbspAll = 0;
+      for (let i = 0; i < NR; i++) sbspAll += sbspGw[i];
+      const odcRev = (Corb[0] * aiPrice[0] + Corb[1] * aiPrice[1]) * fte; // $T
+      spaceMfg = (70 / (1 + Math.exp(-(year - 2062) / 7))) * Math.pow(SP.launch0 / launchCost, 0.2) * (1 + 3 * boostP) * (SP.on ? 1 : 0.2); // $B
+      spaceEcon = SPACE_ECON0 * spaceGrow * Math.pow(launchCost / SP.launch0, -0.1) + odcRev + (sbspAll * 7.9 * (Number.isFinite(sbspLcoe) ? sbspLcoe : 0)) / 1e6 + moonSpend + marsSpend + (pgm * 30) / 1e6 + spaceMfg / 1e3;
+      g.launchCost[t] = launchCost; g.launchMass[t] = launchMassY; g.launchCap[t] = launchCap;
+      g.orbitGw[t] = orbGwNow; g.orbitShare[t] = (Corb[0] + Corb[1]) / Math.max(1e-9, Corb[0] + Corb[1] + (() => { let c = 0; for (let i = 0; i < NR; i++) c += Chost[i]; return c; })());
+      g.sbspGw[t] = sbspAll; g.sbspLcoe[t] = sbspLcoe;
+      g.moonPop[t] = moonPop; g.marsPop[t] = marsPop; g.lunarWater[t] = lunarWater; g.pgmT[t] = pgm; g.spaceMfg[t] = spaceMfg;
+      g.spaceEcon[t] = spaceEcon; g.orbitMass[t] = orbitMass;
+      for (let i = 0; i < NR; i++) { r.sbspTwh[i][t] = sbspGw[i] * 7.9; spaceRent[i] = 0; spaceGov[i] = 0; }
+    }
+
     // ---------------- global records
     let Ysum = 0, Wsum = 0, Lsum = 0, Usum = 0, LFsum = 0, popSum = 0, Wb_ = 0, psi_ = 0, capexW = 0, Rsum = 0, Csum = 0, Qsum = 0;
     for (let i = 0; i < NR; i++) {
@@ -756,12 +1000,13 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
       Wb_ += r.wellbeing[i][t] * r.pop[i][t]; psi_ += (r.psi[i][t] / CAL[i].psi) * r.pop[i][t];
       capexW += capexC[i] + capexR[i]; Rsum += R[i]; Csum += Cown[i]; Qsum += Qc[i];
     }
-    g.worldGdp[t] = Ysum; g.worldGrowth[t] = t > 0 ? Ysum / g.worldGdp[t - 1] - 1 : 0.03; g.worldPop[t] = popSum; g.worldGdpPc[t] = (Ysum / popSum) * 1e6;
+    g.worldGdp[t] = Ysum; YwPrev = Ysum;
+    g.spaceShare[t] = g.spaceEcon[t] / Ysum;
+    g.sbspShare[t] = (g.sbspGw[t] * 7.9) / Math.max(1, elecDemWorld - powerShortWorld); g.worldGrowth[t] = t > 0 ? Ysum / g.worldGdp[t - 1] - 1 : 0.03; g.worldPop[t] = popSum; g.worldGdpPc[t] = (Ysum / popSum) * 1e6;
     g.temp[t] = temp; g.co2[t] = co2; g.cumCo2[t] = cumCO2;
     g.chipSupply[t] = S; g.chipMarkup[t] = markupC[0]; g.computeWorld[t] = Csum; g.aiFteWorld[t] = Qsum;
     g.aiPriceW[t] = aiPrice[0] * 1e6; g.aiPriceC[t] = aiPrice[1] * 1e6; g.idleW[t] = idle[0];
     g.robotsWorld[t] = Rsum; g.robotProd[t] = Rprod; g.robotPrice[t] = robotPrice * 1e6;
-    g.mineralScarcity[t] = Math.max(minScar, westScar * 0.5 + minScar * 0.5);
     g.powerShort[t] = powerShortWorld / Math.max(1, elecDemWorld);
     let gapW = 0;
     for (let i = 0; i < NR; i++) gapW += (Ypot[i] - Yact[i]);
@@ -769,7 +1014,44 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
     g.asiProgress[t] = aP; g.physProgress[t] = apP; g.fte[t] = fte;
     g.laborShareWorld[t] = Wsum / Lsum; g.unempWorld[t] = Usum / LFsum; g.wellbeingWorld[t] = Wb_ / popSum; g.psiWorld[t] = psi_ / popSum;
     g.aiCapexWorld[t] = capexW / Ysum; g.elecWorld[t] = elecDemWorld; g.dcShareWorld[t] = dcWorld / Math.max(1, elecDemWorld - powerShortWorld);
+    {
+      let births = 0, w15 = 0, le = 0, p65 = 0, p1564 = 0, act = 0;
+      for (let i = 0; i < NR; i++) { const p = r.pop[i][t]; w15 += P1[i]; births += TFR[i] * P1[i]; le += LE[i] * p; p65 += P2[i]; p1564 += P1[i]; act += p2eff[i] * P2[i]; }
+      g.worldTfr[t] = births / w15; g.worldLe[t] = le / popSum; g.share65World[t] = p65 / popSum; g.oldDepWorld[t] = p65 / p1564; g.active65World[t] = act / p65;
+    }
     void worldBust;
+
+    // commodity markets: prices, capacity, trade gains and losses, and the material-cost composites for next year
+    {
+      let sovY = 0, bustY = 0, refY = 0, frag = 0, servedPhys = 0;
+      const phys = new Float64Array(NR), nucGen = new Float64Array(NR);
+      for (let i = 0; i < NR; i++) {
+        const y_ = Yact[i];
+        if (sov[i] > 0) sovY += y_;
+        bustY += bust[i] * y_;
+        if (regime[i] === 'REF') refY += y_;
+        frag += (lev[i].tariff + 0.5 * lev[i].exportCtrl) * y_;
+        phys[i] = physOut[i] / physOut0[i];
+        nucGen[i] = Math.min(Enuc[i], r.elecServed[i][t]);
+        servedPhys += y_;
+      }
+      comS = stepCommodities(com, {
+        t, year, phys, fossilGen: fossilGenR, onsite: onsiteR, elecServed: Float64Array.from(REGIONS, (_, i) => r.elecServed[i][t]), nucGen,
+        powerAdd: powerAddW, cleanAdd: cleanAddW, robotsBuilt, chipGw: chipGwY, apP, sciP, aP, ref: refY / servedPhys,
+        cnX: lev[IDX.CN].exportCtrl, worldGdp: Ysum, worldGdp0: g.worldGdp[0], stress: g.psiWorld[t], sovShare: sovY / Ysum, bustShare: bustY / Ysum,
+        frag: frag / Ysum, rUS: r.rate[IDX.US][t], pgmSpace: pgm
+      }, P);
+      minScar = comS.minScar; westScar = comS.westScar;
+      for (const e of comS.events.splice(0)) ev(e.year, e.region, 'commodity', e.text);
+      const cp = comS.p;
+      g.oilPrice[t] = cp[KI.oil]; g.gasPrice[t] = cp[KI.gas]; g.coalPrice[t] = cp[KI.coal]; g.uraniumPrice[t] = cp[KI.uranium];
+      g.copperPrice[t] = cp[KI.copper]; g.lithiumPrice[t] = cp[KI.lithium]; g.reePrice[t] = cp[KI.ree]; g.goldPrice[t] = cp[KI.gold]; g.silverPrice[t] = cp[KI.silver];
+      g.energyIdx[t] = (0.6 * cp[KI.oil]) / 92 + (0.25 * cp[KI.gas]) / 9 + (0.15 * cp[KI.coal]) / 125;
+      g.metalsIdx[t] = minScar;
+      g.oilDemand[t] = com.out.gross[KI.oil][t]; g.evShare[t] = com.out.evShare[t];
+      for (let i = 0; i < NR; i++) r.commodToT[i][t] = comS.tot[i] / Yact[i];
+    }
+    g.mineralScarcity[t] = Math.max(minScar, westScar * 0.5 + minScar * 0.5);
 
     // walls: first year each constraint binds
     const wall = (k: string, cond: boolean, text: string) => { if (cond && !firsts[k]) { firsts[k] = true; ev(year, 'World', 'wall', text); } };
@@ -784,7 +1066,7 @@ export function simulate(P: Params, hooks: EngineHooks = {}): RunOutput {
   }
 
   // if the projection stopped, the remaining years stay NaN
-  const out: RunOutput = { years: Array.from({ length: T }, (_, t) => T0 + t), r, g, events, outcome: 'A', metrics: {}, stopped };
+  const out: RunOutput = { years: Array.from({ length: T }, (_, t) => T0 + t), r, g, events, outcome: 'A', metrics: {}, stopped, com: com.out };
   out.metrics = metricsOf(out, P);
   out.outcome = classify(out, P);
   return out;

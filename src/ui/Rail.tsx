@@ -31,7 +31,7 @@ export function Rail({ presetId, params: P, onPreset, onParams }: Props) {
   const groups = [...new Set(PRESETS.map((x) => x.group))];
   const preset = PRESETS.find((x) => x.id === presetId);
   const set = <K extends keyof Params>(k: K, v: Params[K]) => onParams({ ...P, [k]: v });
-  const sub = <K extends 'asi' | 'ai' | 'compute' | 'robots' | 'power' | 'minerals' | 'finance' | 'society' | 'politics' | 'climate' | 'tail'>(k: K, patch: Partial<Params[K]>) => onParams({ ...P, [k]: { ...(P[k] as object), ...patch } });
+  const sub = <K extends 'asi' | 'ai' | 'compute' | 'robots' | 'power' | 'minerals' | 'finance' | 'society' | 'politics' | 'climate' | 'tail' | 'demo' | 'space' | 'commod'>(k: K, patch: Partial<Params[K]>) => onParams({ ...P, [k]: { ...(P[k] as object), ...patch } });
   const tog = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
 
   // policy editor state
@@ -92,7 +92,66 @@ export function Rail({ presetId, params: P, onPreset, onParams }: Props) {
         <Slider label="Power build speed" value={P.power.build} min={0.4} max={2.5} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('power', { build: v })} />
         <Slider label="AI-accelerated construction" value={P.power.asiBoost} min={0} max={2} step={0.05} fmt={(v) => `+${Math.round(100 * v)}%`} onChange={(v) => sub('power', { asiBoost: v })} />
         <Slider label="Grid shortfall borne by AI" value={P.power.aiPriority} min={0.3} max={1} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('power', { aiPriority: v })} />
-        <Slider label="Mineral supply response" value={P.minerals.elasticity} min={0.01} max={0.3} step={0.01} fmt={(v) => v.toFixed(2)} onChange={(v) => sub('minerals', { elasticity: v })} />
+      </Section>
+
+      <Section id="demo" open={!!open.demo} onToggle={() => tog('demo')} title="Population and longevity">
+        <Slider label="Long-run fertility" value={P.demo.tfrLong} min={0.9} max={2.2} step={0.05} fmt={(v) => `${v.toFixed(2)} children`} onChange={(v) => sub('demo', { tfrLong: v })} hint="Where regions above it settle; UN medium ≈ 1.6–1.8 by 2100, recent declines point lower" />
+        <Slider label="Recovery of very low fertility" value={P.demo.rebound} min={0} max={1} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('demo', { rebound: v })} hint="China, Korea, Japan: share of the gap to the long-run level they recover" />
+        <Slider label="ASI effect on fertility" value={P.demo.tfrAsi} min={-0.5} max={0.5} step={0.05} fmt={(v) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2)} onChange={(v) => sub('demo', { tfrAsi: v })} hint="− AI companions and opportunity cost; + abundance, time and AI childcare" />
+        <Slider label="Longevity gain from AI medicine" value={P.demo.leAsi} min={0} max={1.2} step={0.05} fmt={(v) => `+${v.toFixed(2)} y per year`} onChange={(v) => sub('demo', { leAsi: v })} hint="Extra years of life expectancy added each year once medicine matures (trend without ASI: +0.12)" />
+        <Slider label="Medical lag after ASI" value={P.demo.medLag} min={2} max={20} step={1} fmt={(v) => `${v} years`} onChange={(v) => sub('demo', { medLag: v })} hint="Discovery, trials, approval and roll-out" />
+        <Slider label="Life-expectancy ceiling" value={P.demo.leMax} min={90} max={160} step={1} fmt={(v) => `${v} years`} onChange={(v) => sub('demo', { leMax: v })} hint="Soft ceiling: gains slow as it nears" />
+        <Slider label="Healthy share of extra years" value={P.demo.health} min={0} max={1} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('demo', { health: v })} hint="Compression of morbidity: low = longer but frailer lives" />
+        <Slider label="Activity of healthy older people" value={P.demo.oldWork} min={0} max={1} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('demo', { oldWork: v })} hint="Participation relative to people aged 15–64" />
+        <Slider label="Pension age follows health" value={P.demo.pensionIdx} min={0} max={1} step={0.05} fmt={(v) => pct(v)} onChange={(v) => sub('demo', { pensionIdx: v })} hint="Share of healthy-life gains that push back the pension age" />
+      </Section>
+
+      <Section id="commod" open={!!open.commod} onToggle={() => tog('commod')} title="Commodities">
+        <p className="rail-sub">Energy</p>
+        <Slider label="EV adoption speed" value={P.commod.evSpeed} min={0.3} max={2.5} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('commod', { evSpeed: v })} hint="1 ≈ IEA stated policies: ~40% of new cars electric in 2030, ~50% in 2035" />
+        <Slider label="2026 oil and gas shock fades over" value={P.commod.shock} min={0.3} max={6} step={0.1} fmt={(v) => `~${v.toFixed(1)} years`} onChange={(v) => sub('commod', { shock: v })} hint="The Hormuz outage behind 2026’s ~$93 Brent and $26–30 gas in Europe and Asia" />
+        <p className="rail-sub">Mines and materials</p>
+        <Slider label="Mine lead times" value={P.minerals.lag} min={4} max={16} step={1} fmt={(v) => `${(v / 8).toFixed(2)}× today`} onChange={(v) => sub('minerals', { lag: v })} hint="Copper ≈ 12 years from decision to output, lithium ≈ 5, rare-earth processing ≈ 7" />
+        <Slider label="Mine investment response" value={P.minerals.elasticity} min={0.01} max={0.3} step={0.01} fmt={(v) => v.toFixed(2)} onChange={(v) => sub('minerals', { elasticity: v })} hint="How strongly high prices pull in new capacity" />
+        <Slider label="Recycling ambition" value={P.commod.recycle} min={0.3} max={2} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('commod', { recycle: v })} />
+        <Slider label="Substitution and thrift" value={P.commod.subst} min={0} max={2} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('commod', { subst: v })} hint="Sodium-ion for lithium, aluminium for copper, magnet-free motors when prices are high" />
+        <Slider label="Depletion" value={P.commod.deplete} min={0} max={2} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={(v) => sub('commod', { deplete: v })} hint="How much costs rise as grades fall and the best deposits are used up" />
+        <Slider label="Building processing outside China" value={P.commod.diversify} min={0} max={3} step={0.1} fmt={(v) => `${v.toFixed(1)}×`} onChange={(v) => sub('commod', { diversify: v })} hint="China’s export controls are a policy lever: pin it for China under Politics and policy" />
+        <p className="rail-sub">Gold</p>
+        <Slider label="Haven demand" value={P.commod.goldFear} min={0} max={3} step={0.1} fmt={(v) => `${v.toFixed(1)}×`} onChange={(v) => sub('commod', { goldFear: v })} hint="Response to political stress, debt crises, AI busts, fragmentation and real rates" />
+        <Slider label="Gold and world wealth" value={P.commod.goldBeta} min={0} max={1.2} step={0.05} fmt={(v) => v.toFixed(2)} onChange={(v) => sub('commod', { goldBeta: v })} hint="1: gold keeps its share of world wealth as output grows; 0: its value does not grow with the economy" />
+      </Section>
+
+      <Section id="space" open={!!open.space} onToggle={() => tog('space')} title="Space">
+        <Toggle label="Space build-out" sub="Off = today’s satellite economy only" checked={P.space.on} onChange={(v) => sub('space', { on: v })} />
+        <div className={P.space.on ? '' : 'disabled'}>
+          <p className="rail-sub">Launch</p>
+          <Slider label="Launch learning rate" value={P.space.learn} min={0.05} max={0.35} step={0.01} fmt={(v) => `−${Math.round(100 * v)}% per doubling`} onChange={(v) => sub('space', { learn: v })} hint="Cost decline per doubling of mass launched; history 1960–2025: 21%, within one rocket family 6–8%" />
+          <Slider label="Full reuse in service" value={P.space.reuseYear} min={2027} max={2045} step={1} onChange={(v) => sub('space', { reuseYear: v })} hint="Starship-class heavy lift flying routinely" />
+          <Slider label="Cost after full reuse" value={P.space.reuseFactor} min={0.2} max={1} step={0.05} fmt={(v) => `${Math.round(100 * v)}% of before`} onChange={(v) => sub('space', { reuseFactor: v })} />
+          <Slider label="Launch cost floor" value={P.space.floor} min={20} max={500} step={10} fmt={(v) => `$${v}/kg`} onChange={(v) => sub('space', { floor: v })} hint="Propellant ≈ $6–9/kg; independent mature-Starship estimates $130–230/kg" />
+          <Slider label="Launch capacity growth (max)" value={P.space.capGrowth} min={0.05} max={0.5} step={0.01} fmt={(v) => `${Math.round(100 * v)}%/yr`} onChange={(v) => sub('space', { capGrowth: v })} hint="Mass to orbit grew ~31% a year in 2020–25; the ceiling tapers as the industry matures" />
+          <Slider label="ASI boost to space industry" value={P.space.asiBoost} min={0} max={2} step={0.1} fmt={(v) => `${v.toFixed(1)}×`} onChange={(v) => sub('space', { asiBoost: v })} hint="Faster learning, launch build-up and in-space robotics once robots mature" />
+          <p className="rail-sub">Orbital data centres</p>
+          <Toggle label="Orbital compute" checked={P.space.odc.on} onChange={(v) => sub('space', { odc: { ...P.space.odc, on: v } })} />
+          <Slider label="First commercial year" value={P.space.odc.start} min={2027} max={2045} step={1} onChange={(v) => sub('space', { odc: { ...P.space.odc, start: v } })} />
+          <Slider label="Launch mass per kW" value={P.space.odc.kgPerKw} min={8} max={80} step={1} fmt={(v) => `${v} kg/kW`} onChange={(v) => sub('space', { odc: { ...P.space.odc, kgPerKw: v } })} hint="SpaceX claims 10–14; independent estimates 21–78" />
+          <p className="rail-sub">Space solar power</p>
+          <Toggle label="Space solar" checked={P.space.sbsp.on} onChange={(v) => sub('space', { sbsp: { ...P.space.sbsp, on: v } })} />
+          <Slider label="First grid plant" value={P.space.sbsp.start} min={2032} max={2065} step={1} onChange={(v) => sub('space', { sbsp: { ...P.space.sbsp, start: v } })} hint="Evidence: 2045–48 central (China first), 2036–38 optimistic" />
+          <Slider label="Launch mass per kW delivered" value={P.space.sbsp.kgPerKw} min={5} max={60} step={1} fmt={(v) => `${v} kg/kW`} onChange={(v) => sub('space', { sbsp: { ...P.space.sbsp, kgPerKw: v } })} />
+          <Slider label="Policy premium" value={P.space.sbsp.support} min={0.5} max={3} step={0.1} fmt={(v) => `${v.toFixed(1)}×`} onChange={(v) => sub('space', { sbsp: { ...P.space.sbsp, support: v } })} hint="Multiplier on the value of firm clean power" />
+          <p className="rail-sub">Moon, Mars and mining</p>
+          <Toggle label="Lunar base" checked={P.space.moon.on} onChange={(v) => sub('space', { moon: { ...P.space.moon, on: v } })} />
+          <Slider label="Continuous crew on the Moon" value={P.space.moon.base} min={2030} max={2055} step={1} onChange={(v) => sub('space', { moon: { ...P.space.moon, base: v } })} />
+          <Slider label="Lunar budget" value={P.space.moon.budget} min={0.00002} max={0.0005} step={0.00001} fmt={(v) => `${(1e4 * v).toFixed(2)}‱ of GDP`} onChange={(v) => sub('space', { moon: { ...P.space.moon, budget: v } })} hint="Per ten thousand of 2026 world output, growing slower than the economy" />
+          <Toggle label="Mars settlement" checked={P.space.mars.on} onChange={(v) => sub('space', { mars: { ...P.space.mars, on: v } })} />
+          <Slider label="First crew on Mars" value={P.space.mars.crew} min={2031} max={2065} step={1} onChange={(v) => sub('space', { mars: { ...P.space.mars, crew: v } })} hint="Evidence: ≈45% chance by 2040, 80% by 2050" />
+          <Slider label="Mars budget" value={P.space.mars.budget} min={0.00001} max={0.0005} step={0.00001} fmt={(v) => `${(1e4 * v).toFixed(2)}‱ of GDP`} onChange={(v) => sub('space', { mars: { ...P.space.mars, budget: v } })} />
+          <Toggle label="Asteroid mining" checked={P.space.mining.on} onChange={(v) => sub('space', { mining: { ...P.space.mining, on: v } })} />
+          <Slider label="First metals to Earth" value={P.space.mining.start} min={2032} max={2070} step={1} onChange={(v) => sub('space', { mining: { ...P.space.mining, start: v } })} />
+          <Slider label="Debris cascade hazard" value={P.space.debris} min={0} max={10} step={0.5} fmt={(v) => `${v.toFixed(1)}×`} onChange={(v) => sub('space', { debris: v })} hint="Kessler cascade risk rises with mass in low orbit" />
+        </div>
       </Section>
 
       <Section id="finance" open={!!open.finance} onToggle={() => tog('finance')} title="Finance">

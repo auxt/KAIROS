@@ -4,9 +4,10 @@ import { CAL, CAL_BY, FOCUS_COLOR, ISO_REGION, REGION_COLOR, regionName, regionS
 import { OUTCOME_NAME } from '../engine/model';
 import { REGIMES, REGIONS, type ModelEvent, type Region, type RunOutput, type RVar } from '../engine/types';
 import { REGIME_DESC, REGIME_NAME } from '../scenarios';
-import { HeatGrid, LineChart, divColor, seqColor, GradientLegend, type Series, type Theme } from './charts';
+import { BarRows, HeatGrid, LineChart, Spark, divColor, seqColor, GradientLegend, type Series, type Theme } from './charts';
 import { HexMap } from './HexMap';
-import { Kpi, Panel, at, big, fmtBig, fmtNum, fmtPct, lastFinite, mult, pct, pp, regionLines, usdk } from './common';
+import { Kpi, Panel, at, big, fmtBig, fmtNum, fmtPct, lastFinite, money, mult, pct, pp, regionLines, usdT, usdk } from './common';
+import { COMMODS, KI, SPEC, type Commod } from '../engine/commodities';
 
 export interface ViewProps {
   run: RunOutput;
@@ -15,6 +16,9 @@ export interface ViewProps {
   theme: Theme;
   focus: Region | null;
   onRegion: (r: Region) => void;
+  /** the commodity shown on the Commodities tab; onCommodity(k) selects it and, unless open = false, opens that tab */
+  comSel?: Commod;
+  onCommodity?: (k: Commod, open?: boolean) => void;
 }
 
 export const REGIME_COLOR = ['var(--reg-sq)', 'var(--reg-pop)', 'var(--reg-ref)', 'var(--reg-ctrl)'];
@@ -39,7 +43,7 @@ const withBase = (main: Series[], base: RunOutput | null, pinned: ViewProps['pin
 
 // ---------------------------------------------------------------- overview
 
-export function Overview({ run, base, pinned, theme, focus, onRegion }: ViewProps) {
+export function Overview({ run, base, pinned, theme, focus, onRegion, onCommodity }: ViewProps) {
   const y = run.years, g = run.g, m = run.metrics;
   const last = m.lastYear;
   const iUS = REGIONS.indexOf('US');
@@ -80,6 +84,12 @@ export function Overview({ run, base, pinned, theme, focus, onRegion }: ViewProp
         </Panel>
       </div>
       <div className="grid2">
+        <Panel title="Total output by region" sub="GDP, $ trillions (2025 prices), log scale" note={<>World {usdT(g.worldGdp[0])} in 2026 → {usdT(at(g.worldGdp, y, last))} in {last}. Hover or tap for every region.</>}>
+          <LineChart years={y} log tipAll series={regionLines(run, 'gdp', focus)} title="GDP by region" fmt={usdT} marker={{ year: 2027, label: 'ASI' }} />
+        </Panel>
+        <EconomySizes run={run} focus={focus} onRegion={onRegion} />
+      </div>
+      <div className="grid2">
         <Panel title="Output per person" sub="by region, $ (2025 prices), log scale">
           <LineChart years={y} log series={regionLines(run, 'gdpPc', focus)} title="GDP per person" fmt={usdk} />
         </Panel>
@@ -90,6 +100,7 @@ export function Overview({ run, base, pinned, theme, focus, onRegion }: ViewProp
       <Panel title="Regions at a glance" note="Select a row for the full regional picture.">
         <RegionTable run={run} onRegion={onRegion} />
       </Panel>
+      <CommodityBoard run={run} base={base} theme={theme} onCommodity={onCommodity} />
       <div className="grid2">
         <Panel title="Meaning and role" sub="0–1, by region" note="Drained by involuntary job loss and passive AI leisure; rebuilt by work, civic roles and chosen free time.">
           <LineChart years={y} series={regionLines(run, 'meaning', focus)} title="Meaning" fmt={fmtNum(2)} />
@@ -130,21 +141,29 @@ function wallRows(run: RunOutput) {
   return { rows: rows.map((r) => ({ key: r.key, label: r.label })), v: rows.map((r) => r.v), tip: rows.map((r) => r.tip) };
 }
 
+/** Millions of people → '1.42 bn' or '347 M'. */
+export const popFmt = (m: number) => (!Number.isFinite(m) ? '–' : m >= 1000 ? `${(m / 1000).toFixed(2)} bn` : `${m.toFixed(0)} M`);
+
 function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) => void }) {
-  const y = run.years, L = run.metrics.lastYear;
+  const y = run.years, L = run.metrics.lastYear, g = run.g;
+  const wL = at(g.worldGdp, y, L);
   return (
     <div className="table-wrap">
       <table className="tbl compact">
-        <thead><tr><th>Region</th><th className="r">Output/person 2026</th><th className="r">{L}</th><th className="r">Labour share 2050</th><th className="r">Jobless peak</th><th className="r">Meaning {L}</th><th>Politics {L}</th></tr></thead>
+        <thead><tr><th>Region</th><th className="r">Output 2026</th><th className="r">{L}</th><th className="r">Share {L}</th><th className="r">Per person {L}</th><th className="r">People {L}</th><th className="r">Labour 2050</th><th className="r">Jobless peak</th><th className="r">Meaning {L}</th><th>Politics {L}</th></tr></thead>
         <tbody>
           {REGIONS.map((reg, i) => {
             const u = Math.max(...Array.from(run.r.unemp[i]).filter(Number.isFinite));
             const rg = at(run.r.regime[i], y, L);
+            const gL = at(run.r.gdp[i], y, L);
             return (
               <tr key={reg} className="clickable" onClick={() => onRegion(reg)}>
                 <th scope="row"><i className="sw" style={{ background: REGION_COLOR[reg] ?? 'var(--ctx)' }} />{regionName(reg)}</th>
-                <td className="num">{usdk(run.r.gdpPc[i][0])}</td>
+                <td className="num">{usdT(run.r.gdp[i][0])}</td>
+                <td className="num">{usdT(gL)}</td>
+                <td className="num">{pct(gL / wL)}</td>
                 <td className="num">{usdk(at(run.r.gdpPc[i], y, L))}</td>
+                <td className="num">{popFmt(at(run.r.pop[i], y, L))}</td>
                 <td className="num">{pct(at(run.r.laborShare[i], y, 2050))}</td>
                 <td className={`num ${u > 0.1 ? 'neg' : ''}`}>{pct(u, 1)}</td>
                 <td className="num">{at(run.r.meaning[i], y, L).toFixed(2)}</td>
@@ -152,13 +171,99 @@ function RegionTable({ run, onRegion }: { run: RunOutput; onRegion: (r: Region) 
               </tr>
             );
           })}
+          <tr className="total">
+            <th scope="row">World</th>
+            <td className="num">{usdT(g.worldGdp[0])}</td>
+            <td className="num">{usdT(wL)}</td>
+            <td className="num">100%</td>
+            <td className="num">{usdk(at(g.worldGdpPc, y, L))}</td>
+            <td className="num">{popFmt(at(g.worldPop, y, L))}</td>
+            <td className="num">{pct(at(g.laborShareWorld, y, 2050))}</td>
+            <td className="num">{pct(Math.max(...Array.from(g.unempWorld).filter(Number.isFinite)), 1)}</td>
+            <td className="num" /><td />
+          </tr>
         </tbody>
       </table>
     </div>
   );
 }
 
-const KIND_LABEL: Record<ModelEvent['kind'], string> = { wall: 'Limits', bust: 'Credit', regime: 'Politics', sovereign: 'Debt', tail: 'Discontinuity', policy: 'Policy' };
+/** Bars: each region's total output in a chosen year, largest first. */
+function EconomySizes({ run, focus, onRegion }: { run: RunOutput; focus: Region | null; onRegion: (r: Region) => void }) {
+  const y = run.years, L = run.metrics.lastYear;
+  const years = [...new Set([2026, 2030, 2040, 2050, L].filter((v) => v <= L))];
+  const [yr, setYr] = useState(years[years.length - 1]);
+  const year = years.includes(yr) ? yr : years[years.length - 1];
+  const w = at(run.g.worldGdp, y, year);
+  const items = REGIONS.map((reg, i) => ({ reg, v: at(run.r.gdp[i], y, year) })).filter((d) => Number.isFinite(d.v)).sort((a, b) => b.v - a.v);
+  return (
+    <Panel title="Size of each economy" sub={`${year} · world ${usdT(w)}`} note="Total output and share of the world. Select a region for its detail."
+      actions={<select className="select small" value={year} onChange={(e) => setYr(+e.target.value)} aria-label="Year">{years.map((v) => <option key={v} value={v}>{v}</option>)}</select>}>
+      <div className="bar-click">
+        <BarRows fmt={(v) => `${usdT(v)} · ${pct(v / w)}`} items={items.map(({ reg, v }) => ({
+          key: reg,
+          label: <button className="linkish" onClick={() => onRegion(reg)}>{regionName(reg)}</button>,
+          value: v,
+          color: REGION_COLOR[reg] ?? (reg === focus ? FOCUS_COLOR : 'var(--base)')
+        }))} />
+      </div>
+    </Panel>
+  );
+}
+
+/** Every commodity's price path on one board; select a row to open it on the Commodities tab. */
+function CommodityBoard({ run, base, theme, onCommodity }: { run: RunOutput; base: RunOutput | null; theme: Theme; onCommodity?: (k: Commod, open?: boolean) => void }) {
+  const c = run.com;
+  if (!c) return null;
+  const y = run.years, L = run.metrics.lastYear;
+  const cols = [...new Set([2026, 2030, 2040, 2050, L])].filter((v) => v <= L || v === 2050);
+  const refYear = Math.min(2050, L);
+  const xfmt = (r: number) => (Number.isFinite(r) ? `${r.toFixed(r >= 10 ? 0 : r >= 2 ? 1 : 2)}×` : '–');
+  const groups = ['Energy', 'Industrial metals', 'Battery and tech', 'Precious'] as const;
+  const nCol = 4 + cols.length + (base?.com ? 1 : 0);
+  return (
+    <Panel title="Commodity prices" sub="all sixteen, 2025 prices" note={<>Colour square: price in {L} against 2026, red dearer and blue cheaper (same scale as the Commodities tab). Trend line: dashed = the 2026 price, log scale. {onCommodity ? 'Select a row for its detail.' : ''}</>}>
+      <div className="table-wrap">
+        <table className="tbl compact com-board">
+          <thead>
+            <tr>
+              <th>Commodity</th>
+              {cols.map((v) => <th key={v} className="r">{v}</th>)}
+              <th className="r">{L} vs 2026</th>
+              <th>Trend</th>
+              <th className="r">Use {L} vs 2026</th>
+              {base?.com && <th className="r">No ASI, {refYear}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((grp) => [
+              <tr key={grp} className="group"><th colSpan={nCol}>{grp}</th></tr>,
+              ...COMMODS.filter((k) => SPEC[k].group === grp).map((k) => {
+                const j = KI[k], s = SPEC[k], unit = s.priceUnit.replace('$', '');
+                const p = c.price[j];
+                const ratio = at(p, y, L) / p[0];
+                const use = at(c.gross[j], y, L) / c.gross[j][0];
+                const open = onCommodity ? () => onCommodity(k) : undefined;
+                return (
+                  <tr key={k} className={open ? 'clickable' : ''} onClick={open} tabIndex={open ? 0 : undefined} onKeyDown={open ? (e) => { if (e.key === 'Enter') open(); } : undefined}>
+                    <th scope="row">{s.name}<span className="dim unit">{s.priceUnit}</span></th>
+                    {cols.map((v) => <td key={v} className="num">{money(at(p, y, v), '')}</td>)}
+                    <td className="num"><i className="sw" style={{ background: Number.isFinite(ratio) ? divColor(theme, Math.log(ratio), Math.log(3), true) : 'var(--surface-2)' }} />{xfmt(ratio)}</td>
+                    <td><Spark values={p} label={`${s.name}: ${money(p[0], unit)} in 2026, ${money(at(p, y, L), unit)} in ${L}`} /></td>
+                    <td className="num">{xfmt(use)}</td>
+                    {base?.com && <td className="num dim">{money(at(base.com.price[j], base.years, refYear), '')}</td>}
+                  </tr>
+                );
+              })
+            ])}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+const KIND_LABEL: Record<ModelEvent['kind'], string> = { wall: 'Limits', bust: 'Credit', regime: 'Politics', sovereign: 'Debt', tail: 'Discontinuity', policy: 'Policy', space: 'Space', commodity: 'Commodities' };
 function EventList({ events }: { events: ModelEvent[] }) {
   const [kind, setKind] = useState<string>('all');
   const kinds = [...new Set(events.map((e) => e.kind))];
@@ -183,6 +288,7 @@ function EventList({ events }: { events: ModelEvent[] }) {
 // ---------------------------------------------------------------- regions (map + small multiples)
 
 export const METRICS: { v: RVar; name: string; fmt: (x: number) => string; kind: 'seq' | 'div' | 'divHigh'; log?: boolean; rel?: boolean; unit?: string }[] = [
+  { v: 'gdp', name: 'Total output (GDP)', fmt: usdT, kind: 'seq', log: true, unit: '$ trillions (2025 prices)' },
   { v: 'gdpPc', name: 'Output per person', fmt: usdk, kind: 'seq', log: true, unit: '$ (2025 prices)' },
   { v: 'growth', name: 'Real growth', fmt: fmtPct(1), kind: 'div' },
   { v: 'laborShare', name: 'Labour share', fmt: fmtPct(), kind: 'seq' },
@@ -200,7 +306,10 @@ export const METRICS: { v: RVar; name: string; fmt: (x: number) => string; kind:
   { v: 'govDebt', name: 'Public debt', fmt: fmtPct(), kind: 'seq', unit: '% of GDP' },
   { v: 'rate', name: 'Real interest rate', fmt: fmtPct(1), kind: 'div' },
   { v: 'co2', name: 'CO₂ emissions', fmt: fmtNum(1), kind: 'seq', unit: 'Gt' },
-  { v: 'tfr', name: 'Fertility rate', fmt: fmtNum(2), kind: 'seq', unit: 'children per woman' }
+  { v: 'pop', name: 'Population', fmt: (x) => popFmt(x), kind: 'seq', log: true, unit: 'people' },
+  { v: 'tfr', name: 'Fertility rate', fmt: fmtNum(2), kind: 'seq', unit: 'children per woman' },
+  { v: 'le', name: 'Life expectancy', fmt: fmtNum(1), kind: 'seq', unit: 'years at birth' },
+  { v: 'share65', name: 'Share aged 65+', fmt: fmtPct(), kind: 'seq' }
 ];
 
 export function RegionsView({ run, theme, focus, onRegion }: ViewProps) {
@@ -406,9 +515,6 @@ export function EnergyView({ run, base, pinned, focus }: ViewProps) {
         <Panel title="CO₂ emissions" sub="Gt a year, by region">
           <LineChart years={y} series={L('co2')} title="CO₂" fmt={fmtNum(1)} yMin={0} />
         </Panel>
-        <Panel title="Population" sub="millions">
-          <LineChart years={y} series={L('pop')} title="Population" fmt={fmtBig} />
-        </Panel>
       </div>
     </div>
   );
@@ -472,12 +578,14 @@ export function RegionDrawer({ reg, run, base, onClose }: { reg: Region; run: Ru
       </div>
       <div className="drawer-body">
         <div className="mini-kpis">
+          <div><span>Output {L}</span><b className="num">{usdT(at(run.r.gdp[i], y, L))}</b><small>2026 {usdT(run.r.gdp[i][0])} · {pct(at(run.r.gdp[i], y, L) / at(run.g.worldGdp, y, L))} of world</small></div>
           <div><span>Output/person {L}</span><b className="num">{usdk(at(run.r.gdpPc[i], y, L))}</b><small>2026 {usdk(run.r.gdpPc[i][0])}</small></div>
           <div><span>Labour share 2050</span><b className="num">{pct(at(run.r.laborShare[i], y, 2050))}</b><small>2026 {pct(run.r.laborShare[i][0])}</small></div>
           <div><span>Meaning {L}</span><b className="num">{at(run.r.meaning[i], y, L).toFixed(2)}</b><small>2026 {run.r.meaning[i][0].toFixed(2)}</small></div>
           <div><span>Politics {L}</span><b>{Number.isFinite(rg) ? REGIME_NAME[REGIMES[rg]] : '–'}</b><small>2026 {REGIME_NAME[c.regime].toLowerCase()}</small></div>
         </div>
         <div className="small-multiples">
+          <LineChart years={y} height={150} log title="Total output, $ tn" fmt={usdT} series={[...ref('gdp'), one('gdp', regionShort(reg))]} />
           <LineChart years={y} height={150} log title="Output per person" fmt={usdk} series={[...ref('gdpPc'), one('gdpPc', regionShort(reg))]} />
           <LineChart years={y} height={150} title="Labour share" fmt={fmtPct()} series={[...ref('laborShare'), one('laborShare', regionShort(reg))]} yMin={0} />
           <LineChart years={y} height={150} title="Unemployment and participation" fmt={fmtPct()} series={[one('unemp', 'Unemployment'), one('particip', 'Participation', 'var(--c2)')]} yMin={0} />
@@ -486,6 +594,8 @@ export function RegionDrawer({ reg, run, base, onClose }: { reg: Region; run: Ru
           <LineChart years={y} height={150} title="Public debt" fmt={fmtPct()} series={[...ref('govDebt'), one('govDebt', regionShort(reg))]} yMin={0} />
           <LineChart years={y} height={150} title="Political stress" fmt={fmtNum(2)} series={[...ref('psi'), one('psi', regionShort(reg))]} />
           <LineChart years={y} height={150} title="Data-centre share of power" fmt={fmtPct(1)} series={[one('dcShare', regionShort(reg))]} yMin={0} />
+          <LineChart years={y} height={150} title="Population (millions)" fmt={fmtBig} series={[...ref('pop'), one('pop', regionShort(reg))]} />
+          <LineChart years={y} height={150} title="Life expectancy and healthy years" fmt={fmtNum(0)} series={[...ref('le'), one('le', 'Life expectancy'), one('hale', 'Healthy life expectancy', 'var(--c3)')]} />
         </div>
         <section className="drawer-sec">
           <h3>Starting point (2026)</h3>

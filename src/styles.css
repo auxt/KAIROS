@@ -339,6 +339,15 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
 .tbl tr.clickable:hover { background: var(--surface-2); }
 .tbl td.num { text-align: right; white-space: nowrap; }
 .tbl td.neg { color: var(--worse); }
+.com-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 -4px; }
+.com-head .select { width: auto; min-width: 220px; }
+.mini-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.mini { all: unset; display: block; cursor: pointer; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px 2px; background: var(--surface); }
+.mini:hover { border-color: var(--line-2); }
+.mini.on { border-color: var(--c1); box-shadow: 0 0 0 1px var(--c1) inset; }
+.mini:focus-visible { outline: 2px solid var(--c1); outline-offset: 2px; }
+.rail-sub { margin: 14px 0 4px; font-size: 11.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tbl tr.total th, .tbl tr.total td { font-weight: 650; border-top: 1.5px solid var(--line-2); border-bottom: 0; }
 .tbl.compact th, .tbl.compact td { padding: 6px 8px; font-size: 12.5px; }
 .th-btn { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .th-btn.on { color: var(--ink); }
@@ -529,4 +538,22 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
   .ev { grid-template-columns: 38px 1fr; } .ev-kind { display: none; }
   .multiples { grid-template-columns: minmax(0, 1fr); }
   .head-tools .btn.ghost { display: none; }
+}
+
+/* overview: commodity board and economy sizes */
+.tbl tr.group th { font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 14px; border-bottom: 1px solid var(--line-2); }
+.tbl tr.group:first-child th { padding-top: 6px; }
+.com-board .unit { display: block; font-weight: 400; font-size: 11px; }
+.com-board td .sw { margin-right: 6px; }
+.com-board tr.clickable:focus-visible { outline: 2px solid var(--c1); outline-offset: -2px; }
+.spark { display: block; overflow: visible; }
+.spark-line { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.spark-base { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.linkish:hover { text-decoration: underline; }
+.bar-click .barrows { gap: 9px; }
+.bar-click .barrow { grid-template-columns: minmax(0, 1.25fr) minmax(70px, 1fr) 124px; }
+.bar-click .barrow .num { white-space: nowrap; }
+@media (max-width: 700px) {
+  .table-wrap .tbl tbody th[scope='row'], .table-wrap .tbl thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 }

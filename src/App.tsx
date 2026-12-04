@@ -8,11 +8,15 @@ import { DEFAULT_PARAMS, PRESETS, presetParams } from './scenarios';
 import type { Theme } from './ui/charts';
 import { EnsembleView } from './ui/EnsembleView';
 import { MethodView } from './ui/MethodView';
+import { PopulationView } from './ui/PopulationView';
+import { SpaceView } from './ui/SpaceView';
+import { CommoditiesView } from './ui/CommoditiesView';
+import { COMMODS, KI, type Commod } from './engine/commodities';
 import { Rail } from './ui/Rail';
 import { EconomyView, EnergyView, FinanceView, Overview, PoliticsView, RegionDrawer, RegionsView, SocietyView } from './ui/views';
 
-type Tab = 'overview' | 'regions' | 'economy' | 'society' | 'finance' | 'energy' | 'politics' | 'ensemble' | 'method';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['regions', 'Regions'], ['economy', 'AI & economy'], ['society', 'Work & society'], ['finance', 'Finance'], ['energy', 'Energy & climate'], ['politics', 'Politics'], ['ensemble', 'Many worlds'], ['method', 'How it works']];
+type Tab = 'overview' | 'regions' | 'population' | 'economy' | 'society' | 'finance' | 'energy' | 'commodities' | 'space' | 'politics' | 'ensemble' | 'method';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['regions', 'Regions'], ['population', 'Population'], ['economy', 'AI & economy'], ['society', 'Work & society'], ['finance', 'Finance'], ['energy', 'Energy & climate'], ['commodities', 'Commodities'], ['space', 'Space'], ['politics', 'Politics'], ['ensemble', 'Many worlds'], ['method', 'How it works']];
 const START = 'emergent';
 
 interface Saved { p: string; params: Params }
@@ -58,6 +62,7 @@ export function App() {
   const [presetId, setPresetId] = useState(saved?.p ?? START);
   const [params, setParams] = useState<Params>(() => (saved ? complete(saved.params) : presetParams(START)));
   const [tab, setTab] = useState<Tab>('overview');
+  const [comSel, setComSel] = useState<Commod>('copper');
   const [run, setRun] = useState<RunOutput | null>(null);
   const [base, setBase] = useState<RunOutput | null>(null);
   const [pinned, setPinned] = useState<{ name: string; run: RunOutput } | null>(null);
@@ -160,6 +165,11 @@ export function App() {
     const rows = ['year,region,variable,value'];
     for (const v of RVARS) REGIONS.forEach((reg, i) => run.years.forEach((y, t) => { const x = run.r[v][i][t]; if (Number.isFinite(x)) rows.push(`${y},${reg},${v},${+x.toPrecision(6)}`); }));
     for (const [v, a] of Object.entries(run.g)) run.years.forEach((y, t) => { const x = a[t]; if (Number.isFinite(x)) rows.push(`${y},World,${v},${+x.toPrecision(6)}`); });
+    if (run.com) for (const k of COMMODS) {
+      const j = KI[k];
+      for (const [v, a] of [['price', run.com.price[j]], ['use', run.com.gross[j]], ['capacity', run.com.cap[j]], ['chinaProcessing', run.com.cnProc[j]]] as const)
+        run.years.forEach((y, t) => { const x = a[t]; if (Number.isFinite(x)) rows.push(`${y},World,${k}_${v},${+x.toPrecision(6)}`); });
+    }
     return rows.join('\n');
   };
   // Inside a claude.ai artifact, files go through the host's downloads capability; elsewhere, a plain download.
@@ -192,7 +202,8 @@ export function App() {
 
   const scenName = presetId === 'custom' ? 'Custom settings' : PRESETS.find((p) => p.id === presetId)?.name ?? '';
   const onRegion = (r: Region) => { setFocus(r); setDrawer(r); };
-  const vp = run ? { run, base, pinned, theme, focus, onRegion } : null;
+  const onCommodity = (k: Commod, open = true) => { setComSel(k); if (open) { setTab('commodities'); window.scrollTo({ top: 0 }); } };
+  const vp = run ? { run, base, pinned, theme, focus, onRegion, comSel, onCommodity } : null;
 
   return (
     <div className="app">
@@ -253,10 +264,13 @@ export function App() {
               <div className={busy ? 'dim-while-running' : ''}>
                 {tab === 'overview' && <Overview {...vp} />}
                 {tab === 'regions' && <RegionsView {...vp} />}
+                {tab === 'population' && <PopulationView {...vp} />}
                 {tab === 'economy' && <EconomyView {...vp} />}
                 {tab === 'society' && <SocietyView {...vp} />}
                 {tab === 'finance' && <FinanceView {...vp} />}
                 {tab === 'energy' && <EnergyView {...vp} />}
+                {tab === 'commodities' && <CommoditiesView {...vp} />}
+                {tab === 'space' && <SpaceView {...vp} />}
                 {tab === 'politics' && <PoliticsView {...vp} />}
               </div>
             ) : <div className="loading"><Logo spin /><p>Simulating eleven regions to {params.start + params.years}…</p></div>}

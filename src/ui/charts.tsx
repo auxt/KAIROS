@@ -69,9 +69,11 @@ interface LineProps {
   legend?: boolean;
   yMin?: number;
   yMax?: number;
+  /** list every series (grey context lines too) in the hover tooltip */
+  tipAll?: boolean;
 }
 
-export function LineChart({ years, series, title, unit, height = 220, fmt = (v) => num(v, 1), zero = false, log = false, marker, note, legend = true, yMin, yMax }: LineProps) {
+export function LineChart({ years, series, title, unit, height = 220, fmt = (v) => num(v, 1), zero = false, log = false, marker, note, legend = true, yMin, yMax, tipAll = false }: LineProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const T = years.length;
@@ -131,7 +133,8 @@ export function LineChart({ years, series, title, unit, height = 220, fmt = (v) 
     const t = Math.round(((e.clientX - r.left) / r.width) * (T - 1));
     setHover(Math.max(0, Math.min(T - 1, t)));
   };
-  const tipSeries = series.filter((s) => s.role !== 'context' || series.length <= 4);
+  const tipSeries = series.filter((s) => tipAll || s.role !== 'context' || series.length <= 4);
+  const tipMax = tipAll ? 12 : 8;
   const sorted = order(series);
   return (
     <figure className="chart" ref={ref}>
@@ -182,7 +185,7 @@ export function LineChart({ years, series, title, unit, height = 220, fmt = (v) 
         {hover !== null && (
           <div className="tip" style={{ left: Math.min(Math.max(X(hover) + 12, 0), w - 200), top: 6 }}>
             <b>{years[hover]}</b>
-            {tipSeries.slice().sort((a, b) => (val(b, hover) || -Infinity) - (val(a, hover) || -Infinity)).slice(0, 8).map((s) => (
+            {tipSeries.slice().sort((a, b) => (val(b, hover) || -Infinity) - (val(a, hover) || -Infinity)).slice(0, tipMax).map((s) => (
               <div key={s.key} className="tip-row">
                 <i style={{ background: s.color }} />
                 <span>{s.name}</span>
@@ -242,6 +245,33 @@ export function HeatGrid({ rows, years, value, color, fmt, onRow, label = 'Grid'
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- sparkline (table cell)
+
+/** A small trend line for a table row; dashed line = the first value, dot = the last. */
+export function Spark({ values, label, log = true, width = 116, height = 26, color = 'var(--c1)' }: { values: ArrayLike<number>; label: string; log?: boolean; width?: number; height?: number; color?: string }) {
+  const v = Array.from(values);
+  const ok = (x: number) => Number.isFinite(x) && (!log || x > 0);
+  const fin = v.filter(ok);
+  if (fin.length < 2) return <svg className="spark" width={width} height={height} />;
+  const f = (x: number) => (log ? Math.log(x) : x);
+  let lo = Math.min(...fin.map(f)), hi = Math.max(...fin.map(f));
+  if (hi - lo < 1e-9) { lo -= 0.5; hi += 0.5; }
+  const T = v.length, p = 3;
+  const X = (t: number) => p + (t / Math.max(1, T - 1)) * (width - 2 * p);
+  const Y = (x: number) => p + (1 - (f(x) - lo) / (hi - lo)) * (height - 2 * p);
+  let d = '', pen = false, lastT = -1;
+  v.forEach((x, t) => { if (!ok(x)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(t).toFixed(1)},${Y(x).toFixed(1)}`; pen = true; lastT = t; });
+  const first = fin[0];
+  return (
+    <svg className="spark" width={width} height={height} role="img" aria-label={label}>
+      <title>{label}</title>
+      <line x1={p} x2={width - p} y1={Y(first)} y2={Y(first)} className="spark-base" />
+      <path d={d} style={{ stroke: color }} className="spark-line" />
+      {lastT >= 0 && <circle cx={X(lastT)} cy={Y(v[lastT])} r={2.5} style={{ fill: color }} />}
+    </svg>
   );
 }
 

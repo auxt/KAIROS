@@ -17,6 +17,21 @@ export const big = (v: number, d = 0) => {
 export const fmtNum = (d = 1) => (v: number) => (Number.isFinite(v) ? v.toFixed(d).replace('-', '−') : '–');
 export const fmtPct = (d = 0) => (v: number) => pct(v, d);
 export const fmtBig = (v: number) => big(v, v < 10 ? 1 : 0);
+/** Trillions of dollars → '$4.3 tn', '$31 tn', '$1,240 tn'. */
+export const usdT = (v: number) => (!Number.isFinite(v) ? '–' : `$${v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 10 ? v.toFixed(0) : v.toFixed(1)} tn`);
+/** Commodity price with its unit suffix: money(12500, '/t') → '$12.5k/t'. */
+export const money = (v: number, unit: string) => {
+  if (!Number.isFinite(v)) return '–';
+  const a = Math.abs(v);
+  const n = a >= 100000 ? `${(v / 1000).toFixed(0)}k` : a >= 10000 ? `${(v / 1000).toFixed(1)}k` : a >= 1000 ? Math.round(v).toLocaleString('en-US') : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
+  return `$${n}${unit.replace(/^\$/, '')}`;
+};
+/** Quantity with unit: qty(33.4, 'Mt') → '33.4 Mt'. */
+export const qty = (v: number, unit: string) => {
+  if (!Number.isFinite(v)) return '–';
+  const a = Math.abs(v);
+  return `${a >= 1000 ? (v / 1000).toFixed(a >= 10000 ? 0 : 1) + 'k' : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2)} ${unit}`.trim();
+};
 export const usdk = (v: number) => (Number.isFinite(v) ? (v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)}k` : `$${v.toFixed(0)}`) : '–');
 
 export function at(a: ArrayLike<number>, years: number[], y: number) {

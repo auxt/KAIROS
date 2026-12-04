@@ -90,7 +90,43 @@ Factor shares follow from the CES: human wages, AI income, robot income, capital
 **Climate, food and population.**
 
 - **Climate.** Emissions come from fossil generation, on-site power for AI, non-power sources (decarbonising 2–4% a year, faster with AI and reform), bunkers and land use. Warming = 1.4 °C + TCRE × 1.15 × cumulative CO₂. Damages are quadratic (moderate, high or with a tipping term) and scaled by region.
-- **Population.** Three age groups, calibrated to UN WPP 2024. Fertility converges with a wellbeing response. Destination countries under populists admit fewer migrants. Life expectancy gains rise with AI-accelerated medicine.
+- **Population.** Three age groups, calibrated to UN WPP 2024; fertility falls a little faster than the UN medium variant by default.
+  - *Fertility.* Regions above the long-run level (default 1.45) decline toward it with a ~35-year transition. Regions already below it recover a set share of the gap (default 40%). ASI can shift the long-run level either way, and births still respond to wellbeing.
+  - *Longevity.* Life expectancy follows the frontier trend (+0.12 a year, slowing past 84), with catch-up by lagging regions. AI-accelerated medicine adds up to `leAsi` years a year (default 0.3), starting `medLag` years after ASI (default 8) and ramping over 15 years. It reaches poorer regions later and slows near a soft ceiling (default 105). It also lowers child and working-age mortality.
+  - *Healthspan.* A share `health` of the extra years at 65 (default 60%) is lived in midlife health. Those people participate at `oldWork` × the prime-age rate, and `pensionIdx` of the gain pushes back the pension age, so pension costs follow the retired, not everyone over 65. Healthier, longer lives add a little to wellbeing.
+  - *Migration.* Destination countries under populists admit fewer migrants.
+
+**Commodities** (`src/engine/commodities.ts`; 2026 prices are 2026 averages, volumes 2025; sources: USGS MCS 2026, IEA Global Critical Minerals Outlook 2026 and gas market reports, OIES, World Bank CMO Oct 2026, WGC, Sprott, Benchmark, S&P Global, CRU).
+
+- **Sixteen markets:** oil, gas (world average price; Europe and Asia pay 2–3×), coal, uranium, copper, aluminium, iron ore, nickel, lithium, cobalt, graphite, rare earths (NdPr price), gallium, silver, gold, and platinum and palladium.
+- **2026 start.** Each market has 2026 use, price, incentive price, production and use shares by region, China's processing share, recycled share, lead time, depletion and decline. Capacity is set so that 2026 utilisation reproduces the 2026 price. For oil and gas, the 2026 tightness is the Hormuz outage: about 4 mb/d and 6% of gas. It comes off Gulf output and fades with an e-folding time of `commod.shock` years (default 1.2).
+- **Use.**
+  - *Oil:* transport, by EV fleet share and the electrifiable share (rising with AI science), plus non-transport use following physical output and decarbonisation.
+  - *Gas and coal:* fossil generation, with gas gaining share from coal, plus non-power use calibrated to 2026.
+  - *Uranium:* the nuclear fleet. Nuclear's share of new clean capacity rises with AI.
+  - *Metals:* physical output, power build, vehicles and EVs, batteries (EVs, storage, robots, data-centre backup), AI chips and robots. Per robot (CRU): 6 kg copper, 20 kg aluminium, 30 kg iron ore, 1.2 kg rare earths and 2.5 kWh of battery.
+  - *Shared across all:* substitution follows the smoothed price; AI materials science designs out part of use; recycling grows toward a ceiling.
+- **Prices** clear against primary capacity: price = incentive price × exp(0.7·γ·(u − 0.92)). Short-run demand is elastic, and inventories carry 40% of last year's log price. The incentive price rises with depletion (cumulative output ÷ a growing resource base), falls with automation and follows energy costs. Uranium has a seawater backstop at $300/lb.
+- **Capacity.** Investment aims at use about five years ahead, at a smoothed growth rate of at most 8% a year, scaled by the smoothed price ÷ incentive price. It arrives after the lead time, spread over three years. Additions are capped per year, and new capacity goes where the resource is.
+- **China.** Its export controls (the China lever) give Western buyers a premium of 1 + κ · control · processing share. κ is set so that 2026 reproduces gallium at about 6× and rare earths at about 1.4×. China's processing share falls toward 25% as others build, faster when the premium is high.
+- **Gold.** Value = 2026 value × (world output ratio)^β × e^fear. Fear rises with political stress, sovereign crises, AI busts and fragmentation, and falls with US real rates. Price = value ÷ above-ground stock.
+- **Feedbacks.**
+  - *Materials:* a composite of material prices (×1.5 elasticity) raises robot prices, power-build costs and limits, and chip and robot capacity growth. A Western composite including export-control premiums applies to exposed regions.
+  - *Fuel:* gas and coal prices move electricity prices.
+  - *Trade:* changes in each region's net commodity exports since 2026 enter its income, demand and, through a government rent share, its budget.
+
+**Space** (evidence: `research/Space economy scenario assumptions.md`).
+
+- **Launch.** Price to low orbit starts at $3,000/kg. It falls 15% per doubling of cumulative mass (1960–2025 history: 21%), multiplies by 0.6 once full reuse matures (from 2030, over six years), and never goes below $150/kg. Launch capacity (3,200 t in 2026) grows when demand presses on it; the ceiling on its growth tapers with an e-folding time of 25 years.
+- **Orbital data centres** start commercially in 2030. All-in cost per chip covers launch × kg/kW (30, falling 3% a year) plus solar, radiator and bus hardware ($12,000/kW, −15% per doubling). Orbits cost more past 10 GW, and hardware lives five years. Orbit takes power-gated demand where AI revenue covers this cost, and part of ordinary demand once it is cheaper than ground. Ground latency and sovereignty limit the cost-driven switch to about a third of a bloc's compute (half including gated demand). Chips still come from the same fabs. Launch mass, a factory ramp and China's share of launch capacity cap additions.
+- **Space solar** starts with a first grid plant in 2046. Its cost is launch × 25 kg/kW plus hardware ($8,000/kW, −15% per doubling) plus $1,000/kW for the receiver. Programmes build while that cost is within three times the value of firm clean power; markets take the full ramp once it is cheaper. The ramp is 20% a year, and space solar supplies at most 15% of any region's electricity. Receivers are sited where governments back the technology (China 40%).
+- **Moon and Mars** are budget-funded programmes (0.008‱ and 0.006‱ of 2026 world output, growing with output^0.7):
+  - *Moon:* landings resume ~9 years before continuous crew (default 2038). Cost per person-year starts at $500M and falls 20% per doubling of person-years. Lunar water production follows.
+  - *Mars:* the first crew lands in 2040. Ship numbers per 26-month window are limited by budget and a 1.35× ramp. About four people arrive per ship, and 3% leave or die each year.
+- **Space mining.** Asteroid platinum-group metals reach Earth from 2048 (0.5 t, then +15% a year). They ease the critical-mineral index by their share of the 360 t mined on Earth. Materials made in space replace part of the launch mass for orbital compute and space solar.
+- **Space economy.** Satellite services ($0.74T in 2026) grow with world output, a digital-services catch-up and cheaper launch. Added to them are orbital compute revenue, space-solar sales, programme spending, mining and in-space manufacturing.
+- **Debris.** The annual Kessler-cascade hazard is 0.1% × (mass in low orbit ÷ 2026 mass)^0.4, at most one cascade every eight years. A cascade destroys 40% of orbital compute and 20% of space solar, raises launch costs by up to 40% for six years and pauses orbital build-out.
+- **Macro links.** Orbital infrastructure is AI capex and space solar is power capex. Launch and hardware margins (25%) go to the provider regions. Lunar and Mars programmes are government spending by their funders. Orbital compute adds AI supply that needs no grid. ASI-era robotics (`asiBoost`, default 0.5 × physical progress) speeds learning, launch build-up, orbital and solar ramps, programmes and mining.
 
 ## 3. Branches
 
@@ -105,10 +141,11 @@ Factor shares follow from the CES: human wages, AI income, robot income, capital
 ## 4. Calibration and checks
 
 - **Starting state.** Rounded 2025/26 public data: UN WPP 2024, IMF WEO, Ember/IEA, Global Carbon Budget, Epoch AI, IFR, WID, ILO, OECD.
+- **Commodities** start at 2026 average prices and 2025 volumes. `npm test` checks oil near $92 in 2026 and $50–90 in 2030, oil use in 2050 near stated policies, EV sales near 40% in 2030, copper use in 2040 +10–55%, gold near $4,300, and that a Chinese export ban raises Western prices and costs output.
 - **TEMPEST overlay.** Debt, primary balances and real rates come from TEMPEST for 17 economies, aggregated by GDP weight.
 - **POLIS.** Acute-instability probabilities, averaged over the members of each region.
 - **Targets the reference run is tuned to:**
-  - world population ≈ 9.6 bn in 2050 and ≈ 10.3 bn in 2076;
+  - world population ≈ 9.5 bn in 2050 and ≈ 10.1 bn in 2076 (a little below the UN medium variant, as fertility falls faster);
   - world growth ≈ 3.3% a year in 2030–2050;
   - warming ≈ 2.3 °C by 2076;
   - a stable labour share.

@@ -1,4 +1,5 @@
 // KAIROS shared types: parameters, policy levers, run outputs and ensemble statistics.
+import type { ComOut } from './commodities';
 
 export const REGIONS = ['US', 'EU', 'CN', 'IN', 'EAA', 'OAE', 'REU', 'MENA', 'SSA', 'LAM', 'SEA'] as const;
 export type Region = (typeof REGIONS)[number];
@@ -101,18 +102,57 @@ export interface Params {
     decisions: PolicyTable; // decide mode: full lever settings by region
     pins: PolicyTable; // emergent mode: levers pinned by the user
   };
+  demo: {
+    tfrLong: number; // long-run fertility that regions above it decline toward (births per woman)
+    rebound: number; // share of the gap to tfrLong that very-low-fertility regions recover (0 = stay low)
+    tfrSpeed: number; // years for about two-thirds of the fertility transition
+    tfrAsi: number; // shift in long-run fertility once ASI is mature (− companions and opportunity cost, + abundance and AI childcare)
+    leTrend: number; // life-expectancy gain at the frontier without ASI, years per year
+    leAsi: number; // extra life-expectancy gain per year from AI-accelerated medicine at maturity
+    medLag: number; // years from ASI arrival until medical gains start (trials, approval, roll-out)
+    leMax: number; // soft ceiling on life expectancy at birth
+    health: number; // share of extra years lived in good health (compression of morbidity)
+    oldWork: number; // activity of healthy older people relative to prime-age participation
+    pensionIdx: number; // share of healthy-life gains that push back the pension age
+  };
+  commod: {
+    evSpeed: number; // speed of EV adoption (1 ≈ IEA stated policies: ~40% of new cars in 2030, ~50% in 2035)
+    shock: number; // years for the 2026 Hormuz oil and gas outage to fade (e-folding)
+    recycle: number; // recycling ambition (multiplier on the long-run recycled share)
+    subst: number; // how strongly high prices drive substitution and thrift
+    deplete: number; // how strongly using up resources raises costs
+    diversify: number; // speed of building processing outside China when its controls bite
+    goldFear: number; // sensitivity of gold to stress, crises, fragmentation and real rates
+    goldBeta: number; // elasticity of gold's value to world output (wealth)
+  };
+  space: {
+    on: boolean; // space build-out beyond today's satellite economy
+    launch0: number; // $/kg to low Earth orbit, 2026 average price
+    learn: number; // launch cost decline per doubling of cumulative mass launched
+    reuseYear: number; // year fully reusable heavy lift enters routine service
+    reuseFactor: number; // cost multiplier once full reuse matures
+    floor: number; // $/kg floor (propellant, refurbishment, margins)
+    capGrowth: number; // maximum annual growth of launch capacity
+    asiBoost: number; // how strongly ASI-era robotics speeds the space industry (0–2)
+    odc: { on: boolean; start: number; kgPerKw: number; ramp: number }; // orbital data centres: first commercial year, launch mass per kW, max growth of yearly additions
+    sbsp: { on: boolean; start: number; kgPerKw: number; support: number }; // space solar: first grid plant, launch mass per kW delivered, policy premium on its value
+    moon: { on: boolean; base: number; budget: number }; // year of continuous crew, spending as share of world GDP
+    mars: { on: boolean; crew: number; budget: number }; // first crewed landing, spending as share of world GDP
+    mining: { on: boolean; start: number }; // first asteroid metals delivered to Earth
+    debris: number; // multiplier on the Kessler-cascade hazard
+  };
   climate: { tcre: number; damage: 'moderate' | 'high' | 'threshold' };
   tail: { on: boolean; cumRisk: number };
 }
 
 /** Region series recorded every year. */
 export const RVARS = [
-  'pop', 'pop1564', 'pop65', 'tfr', 'le',
+  'pop', 'pop1564', 'pop65', 'tfr', 'le', 'active65', 'oldDep', 'hale', 'share65',
   'gdp', 'gdpPot', 'gdpPc', 'growth', 'gni',
   'laborShare', 'wageIdx', 'b90Inc', 'unemp', 'particip', 'hours', 'employment',
   'autoCog', 'autoPhys', 'aiFte', 'aiFteRatio', 'robots', 'computeHost', 'computeOwn',
   'aiCapex', 'robotCapex', 'investShare', 'aiIncomeShare',
-  'elecDemand', 'elecSupply', 'elecServed', 'dcShare', 'aiElecShare', 'cleanShare', 'elecPrice',
+  'elecDemand', 'elecSupply', 'elecServed', 'dcShare', 'aiElecShare', 'cleanShare', 'elecPrice', 'sbspTwh', 'commodToT',
   'co2', 'damage', 'food',
   'govDebt', 'deficit', 'aiDebt', 'rate', 'bust',
   'top10', 'b90Share', 'meaning', 'wellbeing', 'trust', 'psi', 'tension', 'unrest', 'engaged',
@@ -124,11 +164,14 @@ export const GVARS = [
   'worldGdp', 'worldGrowth', 'worldPop', 'worldGdpPc', 'temp', 'co2', 'cumCo2',
   'chipSupply', 'chipMarkup', 'computeWorld', 'aiFteWorld', 'aiPriceW', 'aiPriceC', 'idleW',
   'robotsWorld', 'robotProd', 'robotPrice', 'mineralScarcity', 'powerShort', 'demandGap',
-  'asiProgress', 'physProgress', 'fte', 'laborShareWorld', 'unempWorld', 'wellbeingWorld', 'psiWorld', 'aiCapexWorld', 'elecWorld', 'dcShareWorld'
+  'asiProgress', 'physProgress', 'fte', 'laborShareWorld', 'unempWorld', 'wellbeingWorld', 'psiWorld', 'aiCapexWorld', 'elecWorld', 'dcShareWorld',
+  'worldTfr', 'worldLe', 'share65World', 'oldDepWorld', 'active65World',
+  'launchCost', 'launchMass', 'launchCap', 'orbitGw', 'orbitShare', 'sbspGw', 'sbspShare', 'sbspLcoe', 'moonPop', 'marsPop', 'lunarWater', 'pgmT', 'spaceMfg', 'spaceEcon', 'spaceShare', 'orbitMass', 'debrisRisk',
+  'oilPrice', 'gasPrice', 'coalPrice', 'uraniumPrice', 'copperPrice', 'lithiumPrice', 'reePrice', 'goldPrice', 'silverPrice', 'energyIdx', 'metalsIdx', 'oilDemand', 'evShare'
 ] as const;
 export type GVar = (typeof GVARS)[number];
 
-export interface ModelEvent { year: number; region: Region | 'World'; kind: 'bust' | 'regime' | 'sovereign' | 'wall' | 'tail' | 'policy'; text: string }
+export interface ModelEvent { year: number; region: Region | 'World'; kind: 'bust' | 'regime' | 'sovereign' | 'wall' | 'tail' | 'policy' | 'space' | 'commodity'; text: string }
 
 export type Outcome = 'REF' | 'A' | 'B' | 'C' | 'D' | 'E';
 
@@ -140,6 +183,7 @@ export interface RunOutput {
   outcome: Outcome;
   metrics: Record<string, number>;
   stopped: number | null; // year a discontinuity ended the projection
+  com?: ComOut; // commodity markets in detail
 }
 
 /** Five quantiles (5, 16, 50, 84, 95) per year. */

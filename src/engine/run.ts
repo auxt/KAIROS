@@ -5,10 +5,10 @@ import { metricsOf, simulate } from './model';
 import { GVARS, NR, RVARS, type EnsembleOutput, type GVar, type Outcome, type Params, type RVar, type RunOutput } from './types';
 
 /** Region series kept for ensemble fans (all regions). */
-export const ENS_R: RVar[] = ['gdpPc', 'growth', 'laborShare', 'unemp', 'particip', 'wellbeing', 'meaning', 'trust', 'psi', 'govDebt', 'aiFteRatio', 'robots', 'computeHost', 'dcShare', 'b90Share', 'top10', 'b90Inc', 'wageIdx', 'aiCapex', 'rate', 'unrest', 'regime'];
+export const ENS_R: RVar[] = ['gdpPc', 'growth', 'laborShare', 'unemp', 'particip', 'wellbeing', 'meaning', 'trust', 'psi', 'govDebt', 'aiFteRatio', 'robots', 'computeHost', 'dcShare', 'b90Share', 'top10', 'b90Inc', 'wageIdx', 'aiCapex', 'rate', 'unrest', 'regime', 'commodToT'];
 export const ENS_G: GVar[] = GVARS.slice() as GVar[];
 
-type Path = [string, string?];
+type Path = [string, string?, string?];
 export interface Uncertain { key: string; name: string; path: Path; kind: 'mul' | 'add'; sd: number; lo: number; hi: number }
 /** Assumptions sampled in an ensemble, around the values set in the panel. */
 export const UNCERTAIN: Uncertain[] = [
@@ -32,13 +32,23 @@ export const UNCERTAIN: Uncertain[] = [
   { key: 'passivity', name: 'Pull of passive AI leisure', path: ['society', 'passivity'], kind: 'mul', sd: 0.4, lo: 0, hi: 1 },
   { key: 'motivation', name: 'Work motivation response', path: ['society', 'motivation'], kind: 'mul', sd: 0.3, lo: 0.1, hi: 3 },
   { key: 'volatility', name: 'Political volatility', path: ['politics', 'volatility'], kind: 'mul', sd: 0.35, lo: 0.2, hi: 3 },
+  { key: 'tfrLong', name: 'Long-run fertility', path: ['demo', 'tfrLong'], kind: 'add', sd: 0.15, lo: 0.9, hi: 2.2 },
+  { key: 'leAsi', name: 'Longevity gain from AI medicine', path: ['demo', 'leAsi'], kind: 'mul', sd: 0.5, lo: 0, hi: 1.2 },
+  { key: 'health', name: 'Healthy share of extra years', path: ['demo', 'health'], kind: 'add', sd: 0.15, lo: 0, hi: 1 },
+  { key: 'evSpeed', name: 'EV adoption speed', path: ['commod', 'evSpeed'], kind: 'mul', sd: 0.3, lo: 0.3, hi: 2.5 },
+  { key: 'recycle', name: 'Recycling ambition', path: ['commod', 'recycle'], kind: 'mul', sd: 0.25, lo: 0.3, hi: 2 },
+  { key: 'mineLag', name: 'Mine lead times', path: ['minerals', 'lag'], kind: 'mul', sd: 0.2, lo: 4, hi: 16 },
+  { key: 'launchLearn', name: 'Launch learning rate', path: ['space', 'learn'], kind: 'add', sd: 0.04, lo: 0.05, hi: 0.35 },
+  { key: 'odcKg', name: 'Orbital compute mass per kW', path: ['space', 'odc', 'kgPerKw'], kind: 'mul', sd: 0.35, lo: 8, hi: 80 },
   { key: 'tcre', name: 'Climate sensitivity (TCRE)', path: ['climate', 'tcre'], kind: 'add', sd: 0.07, lo: 0.27, hi: 0.63 }
 ];
 
-const get = (P: Params, [a, b]: Path): number => (b ? (P as unknown as Record<string, Record<string, number>>)[a][b] : (P as unknown as Record<string, number>)[a]);
-function set(P: Params, [a, b]: Path, v: number) {
-  if (b) (P as unknown as Record<string, Record<string, number>>)[a][b] = v;
-  else (P as unknown as Record<string, number>)[a] = v;
+type Obj = Record<string, unknown>;
+const get = (P: Params, path: Path): number => path.filter(Boolean).reduce<unknown>((o, k) => (o as Obj)[k as string], P) as number;
+function set(P: Params, path: Path, v: number) {
+  const keys = path.filter(Boolean) as string[];
+  const parent = keys.slice(0, -1).reduce<unknown>((o, k) => (o as Obj)[k], P) as Obj;
+  parent[keys[keys.length - 1]] = v;
 }
 
 /** Draw one world's parameters around the base; returns the params and the standard-normal draws. */
