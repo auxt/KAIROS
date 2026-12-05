@@ -3,7 +3,7 @@
 <h1 align="center">KAIROS</h1>
 
 <p align="center"><strong>A world model for the superintelligence transition.</strong><br>
-Eleven regions, fifty years: chips, power, commodities, finance, jobs, meaning, politics, population and space in one simulation that runs in your browser.<br>
+Every country, fifty years: chips, power, commodities, finance, jobs, meaning, politics, population and space in one simulation that runs in your browser.<br>
 Built on <a href="https://github.com/auxt/ORBIS">ORBIS</a>, with starting data from <a href="https://github.com/auxt/TEMPEST">TEMPEST</a> and <a href="https://github.com/auxt/POLIS">POLIS</a>.</p>
 
 <p align="center"><a href="https://auxt.github.io/KAIROS/"><strong>Open the app</strong></a> · works offline · installs on iPad, Android and computers · no accounts or tracking</p>
@@ -12,7 +12,9 @@ Built on <a href="https://github.com/auxt/ORBIS">ORBIS</a>, with starting data f
 
 ## What it does
 
-Pick a premise, usually "superintelligence arrives in 2027", and KAIROS simulates one coherent history to 2076 for eleven regions: the US, the EU, China, India, Japan–Korea–Taiwan, other advanced economies, Russia and wider Eurasia, the Middle East and North Africa, Sub-Saharan Africa, Latin America and the rest of developing Asia.
+Pick a premise, usually "superintelligence arrives in 2027", and KAIROS simulates one coherent history to 2076 for 178 countries, each started from its own public data and reported country by country and for eleven regions: the US, the EU, China, India, Japan–Korea–Taiwan, other advanced economies, Russia and wider Eurasia, the Middle East and North Africa, Sub-Saharan Africa, Latin America and the rest of developing Asia. One switch runs the eleven regions as units instead, which is about ten times faster and reproduces version 0.1 exactly.
+
+- **Every country.** Each country starts from its own GDP, population, age structure, fertility, life expectancy, unemployment, public debt, budget, investment, trend growth, electricity, clean-power share, emissions and political regime. Gaps are filled from its region. Behavioural coefficients stay regional, and holdings the data do not split (AI compute, data centres, robots, fabs) are shared out by GDP. Countries add up to the regions on every chart.
 
 - **AI and robots.** Inside each region, humans, AI and robots compete task by task. AI first adds to human work, then takes over the tasks it can do. The tasks only humans can do become the bottleneck, and the substitutability between tasks decides how much that bottleneck protects wages.
 - **Physical limits.** Chips come from fabs that take years to expand. Data centres and robots need power that must be planned and built, and critical minerals answer scarcity only after a lag. What cannot be powered is not installed.
@@ -32,6 +34,7 @@ Each history ends in one of five branches: **A. Gated boom**, **B. Concentrated 
 | --- | --- |
 | **Overview** | The branch and why, five headline numbers, world output against the no-ASI reference, which wall binds each year, total output (GDP) by region and the size of each economy in a chosen year (switch between market exchange rates and purchasing-power parity), output per person and labour share by region, a regional table with total output and share of the world, a board of all sixteen commodity prices (2026, 2030, 2040, 2050 and the last year, trend, use and the no-ASI price), meaning, and a timeline of busts, crises and changes of government. |
 | **Regions** | A hex map of any of 25 metrics, including total output (GDP) at market rates and at PPP and each region's price level, with a year scrubber, and small multiples for all eleven regions on one scale. Select a region for its drawer. |
+| **Countries** | A hex map of any of 14 metrics country by country (output per person, growth, unemployment, labour share, bottom-90 income, wellbeing, meaning, automation, political stress, unrest, public debt, regime, population, GDP) with a year scrubber; the selected country's paths against its region, with the range across worlds once the ensemble has run; and a sortable, searchable table of all 178. |
 | **Population** | World and regional population with a 2026/2050/2076 table, fertility, life expectancy and healthy life expectancy, the share over 65, old-age dependency, activity after 65 and the working-age population. |
 | **AI & economy** | AI workers per knowledge worker, robots, the share of tasks automated, compute by host region, AI and robot capex, the price of AI labour, and income earned by AI and robots. |
 | **Work & society** | Labour share, unemployment, participation, bottom-90 incomes, top-10 shares, meaning, wellbeing, political stress, unrest and hours. |
@@ -40,8 +43,10 @@ Each history ends in one of five branches: **A. Gated boom**, **B. Concentrated 
 | **Commodities** | Which commodities are tight each year, the price, use, capacity and producers of any commodity, China's processing share and the Western premium, all sixteen prices at a glance, oil and EVs, gas, coal and uranium, batteries, and winners and losers from commodity trade. |
 | **Space** | Launch cost and mass to orbit, AI compute in orbit and its share, space solar capacity, cost and regional output, people on the Moon and Mars, lunar water and asteroid metals, the size of the space economy, mass in low orbit, cascade hazard and milestones. |
 | **Politics** | Who governs each region each year, and the policy levers they pull. |
-| **Many worlds** | Branch probabilities, fan charts, the drivers of the spread, and regime shares by region. |
+| **Many worlds** | Branch probabilities, fan charts, the drivers of the spread, and regime shares by region (and, in country mode, fans and regime shares for every country). |
 | **How it works** | Modules, starting data, what to trust and what not to. |
+
+![Countries: unemployment in 2045 country by country, with each country's paths against its region below](media/screenshots/countries.png)
 
 ![Many worlds: branch shares, fan charts and the assumptions that drive the spread](media/screenshots/many-worlds.png)
 
@@ -92,7 +97,8 @@ Every assumption is editable in the left panel. **New history** redraws the rand
 ```bash
 npm install
 npm run dev     # local development
-npm test        # sanity checks: population, reference growth, warming, every preset lands in its branch
+npm test        # sanity checks: population, reference growth, warming, every preset lands in its branch, countries add up, region mode = 0.1
+npm run countries -- --tempest path/to/tempest-world.json   # rebuild src/data/countries.json from the IMF, World Bank and OWID
 npm run site    # build the installable offline app into docs/ (what GitHub Pages serves)
 ```
 
@@ -102,21 +108,24 @@ npm run site    # build the installable offline app into docs/ (what GitHub Page
 | --- | --- |
 | `src/engine/model.ts` | The model: one simulated world, annual steps |
 | `src/engine/regions.ts` | 2026 starting state of the eleven regions; overlay from the TEMPEST snapshot |
+| `src/engine/units.ts` | The units a world runs on: 178 countries from `src/data/countries.json` (gaps from the region) or the eleven regions |
+| `src/engine/aggregate.ts` | Adds country series up to the regions (sums, and averages weighted by GDP, population, electricity or workers) |
 | `src/engine/commodities.ts` | Sixteen commodity markets: capacity, demand drivers, prices, depletion, export controls, gold |
 | `src/engine/run.ts` | Ensembles: parameter draws, fan quantiles, branch shares, drivers |
 | `src/engine/worker.ts` | Web worker for single runs and ensemble slices |
 | `src/scenarios.ts` | Default assumptions, policy templates, scenario library |
 | `src/ui/` | Panel, views, charts and hex map (charts and map from ORBIS) |
-| `src/data/` | Hex world and TEMPEST snapshot (from ORBIS), country → region map |
-| `scripts/` | Checks, PWA builder, single-page artifact builder |
+| `src/data/` | Hex world and TEMPEST snapshot (from ORBIS), country → region map, country starting data (`countries.json`) |
+| `scripts/` | Checks, country data builder, PWA builder, single-page artifact builder |
 | `DESIGN.md` | The model specification, coupling, calibration, limits and roadmap |
 | `research/` | Evidence behind the space assumptions (December 2026) |
 
 ## Status and caveats
 
-v0.1, research prototype.
+v0.2, research prototype.
 
-- The behavioural coefficients are calibrated priors, not estimates. Starting data are rounded 2025/26 public figures.
+- The behavioural coefficients are calibrated priors, not estimates, and they are regional: two countries in one region differ by their data, not by their behaviour. Starting data are 2025/26 public figures.
+- Country mode starts from the IMF's 2025 GDP at market rates (world ≈ $118 tn); region mode keeps version 0.1's rounded calibration (≈ $113 tn). Countries with fast trend growth also gain weight over time, so world growth in country mode runs a little above region mode.
 - Results illustrate mechanisms under stated assumptions. They are not forecasts, and they are not assessments of any government, party or person.
 - GDP stops measuring welfare once AI makes services nearly free, so read bottom-90 incomes, meaning and wellbeing alongside output.
 - Nothing here is investment, financial, legal or policy advice.
@@ -124,5 +133,7 @@ v0.1, research prototype.
 ## Licence
 
 Code: [MIT](LICENSE) © 2026 Robert Auxt. Starting data derived from ORBIS's TEMPEST and POLIS snapshots.
+
+Country data in `src/data/countries.json`: IMF World Economic Outlook (IMF terms of use: free reuse with attribution); World Bank World Development Indicators (CC BY 4.0); Our World in Data energy and CO₂ data, from Ember, the Energy Institute and the Global Carbon Project (CC BY 4.0); V-Dem Regimes of the World via Our World in Data (CC BY-SA 4.0); real policy rates from TEMPEST (BIS data).
 
 KAIROS was developed with substantial assistance from Claude (Anthropic); the author directed the work and is responsible for its content.

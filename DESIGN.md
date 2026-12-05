@@ -8,11 +8,20 @@ charts, hex world and TEMPEST/POLIS snapshots are reused.
 
 | | |
 | --- | --- |
-| Regions | 11: US, EU-27, China, India, Japan–Korea–Taiwan, other advanced, Russia & wider Eurasia, MENA, Sub-Saharan Africa, Latin America, rest of developing Asia (179 countries mapped) |
+| Units | 178 countries by default (every country with a population figure; see §1a), or the 11 regions as units (version 0.1) |
+| Regions | 11: US, EU-27, China, India, Japan–Korea–Taiwan, other advanced, Russia & wider Eurasia, MENA, Sub-Saharan Africa, Latin America, rest of developing Asia (179 countries mapped); country results add up to them |
 | Time | annual, 2026–2076 |
 | World markets | AI services (West pool and China pool), chips, robots, critical minerals; one climate |
 | Units | $ trillion (2025 prices); millions of people and workers; millions of H100-equivalents (H100e); millions of robots; TWh; Gt CO₂ |
-| Speed | about 15–40 ms per world; an ensemble of 200 worlds takes about 3 s across worker threads |
+| Speed | regions: about 15–40 ms per world, an ensemble of 200 worlds in about 3 s; countries: about 300–450 ms per world, 200 worlds in 15–45 s across worker threads |
+
+### 1a. Countries as units (v0.2)
+
+- **Data.** `scripts/build-countries.mjs` writes `src/data/countries.json` from keyless public sources: IMF WEO (GDP at market rates and PPP for 2025, population, unemployment, debt, primary balance, investment, mean growth 2028–2031), World Bank WDI (age shares, fertility, life expectancy, participation, net migration, oil/gas/coal/mineral rents), Our World in Data (electricity, low-carbon share, fossil CO₂; V-Dem regime), and TEMPEST's world table (real policy rate where the BIS reports one).
+- **Calibration** (`src/engine/units.ts`). Each country takes its region's calibration and overrides what it has data for, within plausible bounds. Regime: liberal and electoral democracies start as market status quo, closed autocracies as state-directed, electoral autocracies as their region. The real rate is half the region's and half the country's. Cognitive task share and adoption lag follow income relative to the region (`phic ∝ rel^0.12`, `lag += 1.5·ln(1/rel)`). Regional holdings without country data (compute, data centres, robots, chip output, offshore and space programmes) are shared by GDP; chip rents go to the US, Taiwan, Korea and Japan; commodity capacity is shared within each region by resource rents. Net migration per head is capped to −0.6%…+0.8% a year (the latest year can be a refugee flow or return) and shifted per head so the region's total matches its calibration. No GDP figure (North Korea): 30% of the region's income per head.
+- **Aggregation** (`src/engine/aggregate.ts`). Every regional series the views read is rebuilt from the countries: totals are summed; rates are averaged with the weight that makes them add up (population for fertility and life expectancy, workers for unemployment and wages, electricity for power shares, GDP otherwise); per-head figures and growth are recomputed from the sums; a region's regime is the GDP-weighted mode. World series are computed over countries directly.
+- **Draw order.** Random draws follow the unit order, with AI-bust owners in 0.1's order (US, China, EU, Japan–Korea–Taiwan, other advanced, MENA) so that region mode reproduces 0.1 bit for bit; `npm test` checks this against figures from 0.1.
+- **Outputs.** `RunOutput.u` carries 14 series per country; ensembles keep fans of 6 of them and regime shares per country.
 
 ## 2. Modules and key equations
 
@@ -157,16 +166,18 @@ Factor shares follow from the CES: human wages, AI income, robot income, capital
   - a stable labour share.
 - **`npm test`** fails the build if:
   - the reference run drifts from these targets;
+  - region mode stops reproducing 0.1, a country series goes non-finite or a country loses its population, or countries stop adding up to their regions;
   - any preset leaves its branch;
   - any key series goes non-finite or swings beyond −25%…+60% a year;
   - the same seed stops giving the same history.
 
-## 5. Known limits (v0.1)
+## 5. Known limits (v0.2)
 
 - **Coefficients are priors.** Behavioural and political coefficients are judgement calls, set so that 2026 and the reference run look right. None is estimated.
 - **Finance is reduced form.** It is annual and has no full stock-flow balance sheets or exchange rates. TEMPEST's quarterly crisis engine is not yet coupled in.
 - **Physical accounts are aggregated.** There is one mineral index rather than itemised metals (WORLD7). Energy is electricity plus a non-power emissions block rather than a full WILIAM energy module.
-- **Trade is simplified.** Regions trade only AI fees, chip rents and robots. Migration responds to policy but not to wage gaps.
+- **Trade is simplified.** Units trade only AI fees, chip rents, robots and commodities; there is no trade between countries of one region beyond that. Migration responds to policy but not to wage gaps.
+- **Countries share their region's behaviour.** Coefficients for politics, adoption speed, institutions and climate damages are regional; small states and territories inherit their region's priors where data are thin.
 - **No model of AI alignment or great-power conflict.** The discontinuity is a stated hazard.
 
 ## 6. Roadmap
@@ -175,5 +186,5 @@ Factor shares follow from the CES: human wages, AI income, robot income, capital
 | --- | --- |
 | 1 | Backtest against 2015–2026 compute, capex, data-centre power and labour data. Calibrate adoption and the AI price. Add scenario comparison side by side and saved scenario files. |
 | 2 | Couple TEMPEST's quarterly crisis-regime engine as the finance layer (rates, spreads, banks, sovereigns, contagion). Replace the mineral index with ten itemised materials. Import WILIAM/MEDEAS energy and land modules. |
-| 3 | Bring in POLIS Layer 3 so that politics follows each country's own economy. Add the EU-27 at country level and migration driven by wage gaps. Add scenario discovery (PRIM) and Sobol sensitivity. |
+| 3 | Done in 0.2: every country as its own unit. Next: bring in POLIS Layer 3 so that politics follows each country's own stress indicators, country-level coefficients where evidence allows, migration driven by wage gaps, scenario discovery (PRIM) and Sobol sensitivity. |
 | 4 | A working paper with pre-registered signposts, re-scored quarterly. |
