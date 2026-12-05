@@ -3,8 +3,8 @@
 // depletion, recycling, substitution, mine lead times, China's processing share and export controls, and gold as a haven.
 // Starting values: 2026 averages and 2025 volumes, rounded (USGS MCS 2026, IEA GCMO 2026 and gas reports, OIES,
 // World Bank CMO Oct 2026, WGC, Sprott, Benchmark, S&P Global, CRU); see DESIGN.md.
-import { CAL } from './regions';
-import { NR, REGIONS, type Params, type Region } from './types';
+import { REGIONS, type Params, type Region } from './types';
+import type { Units } from './units';
 
 export const COMMODS = ['oil', 'gas', 'coal', 'uranium', 'copper', 'aluminium', 'iron', 'nickel', 'lithium', 'cobalt', 'graphite', 'ree', 'gallium', 'silver', 'gold', 'pgm'] as const;
 export type Commod = (typeof COMMODS)[number];
@@ -163,8 +163,8 @@ export interface ComOut {
   rec: Float32Array[]; // recycled share
   cnProc: Float32Array[]; // China's processing share
   prem: Float32Array[]; // West premium (× China price)
-  prod: Float32Array[][]; // [k][i][t] production share
-  cons: Float32Array[][]; // [k][i][t] use share
+  prod: Float32Array[][]; // [k][region][t] production share
+  cons: Float32Array[][]; // [k][region][t] use share
   evShare: Float32Array; // EV share of new vehicles
   batteryGwh: Float32Array;
   goldStock: Float32Array; // t above ground
@@ -201,8 +201,9 @@ export interface ComState {
   events: { year: number; region: Region | 'World'; text: string }[];
 }
 
-export function makeCommodities(P: Params, T: number) {
+export function makeCommodities(P: Params, T: number, U: Units) {
   const C = P.commod, M = P.minerals;
+  const N = U.N;
   const f32 = () => new Float32Array(T).fill(NaN);
   const out: ComOut = {
     price: COMMODS.map(f32), cost: COMMODS.map(f32), gross: COMMODS.map(f32), primary: COMMODS.map(f32), cap: COMMODS.map(f32), util: COMMODS.map(f32),
@@ -210,13 +211,15 @@ export function makeCommodities(P: Params, T: number) {
     prod: COMMODS.map(() => REGIONS.map(f32)), cons: COMMODS.map(() => REGIONS.map(f32)),
     evShare: f32(), batteryGwh: f32(), goldStock: f32()
   };
-  const norm = (o: Partial<Record<Region, number>>) => {
+  // regional shares (2026), shared among a region's countries: production by resource rents, use by GDP
+  const norm = (o: Partial<Record<Region, number>>, within: Float64Array) => {
     const v = REGIONS.map((r) => o[r] ?? 0);
     const s = v.reduce((a, b) => a + b, 0) || 1;
-    return Float64Array.from(v, (x) => x / s);
+    return Float64Array.from(U.list, (u, i) => (v[U.reg[i]] / s) * within[i]);
   };
-  const prod0 = COMMODS.map((k) => norm(SPEC[k].prod));
-  const cons0 = COMMODS.map((k) => norm(SPEC[k].cons));
+  const rentsOf = (k: Commod) => (k === 'oil' ? U.wOil : k === 'gas' ? U.wGas : k === 'coal' ? U.wCoal : U.wMin);
+  const prod0 = COMMODS.map((k) => norm(SPEC[k].prod, rentsOf(k)));
+  const cons0 = COMMODS.map((k) => norm(SPEC[k].cons, U.wGdp));
   // capacity by region, set so that 2026 utilisation reproduces the 2026 price. For oil and gas the 2026 tightness is
   // the Hormuz disruption: capacity is normal and a temporary outage (which fades) does the work.
   const outage0 = new Float64Array(NK);
@@ -246,13 +249,14 @@ export function makeCommodities(P: Params, T: number) {
     ev: 0.25, evFleet: 0.05, vehicles0: 90, bat0: 0, gw: 1,
     smooth: { power: 0, clean: 0, chip: 0 },
     gold: { stock: 216000, fear: 0, mineCap: 3300 },
-    gas: Float64Array.from(REGIONS, (r) => GAS_F0[r]),
-    nonPower: { gas: new Float64Array(NR), coal: new Float64Array(NR) },
+    U, N,
+    gas: Float64Array.from(U.list, (u) => GAS_F0[u.region]),
+    nonPower: { gas: new Float64Array(N), coal: new Float64Array(N) },
     drivers0: null as null | { powerAdd: number; cleanAdd: number; chipGw: number; stress: number; frag: number; rUS: number; ev: number },
-    tot0: new Float64Array(NR),
+    tot0: new Float64Array(N),
     state: {
       k: out, p: new Float64Array(NK), prem: new Float64Array(NK), cnProc: new Float64Array(NK), minScar: 1, westScar: 1,
-      fuelIdx: new Float64Array(NR).fill(1), tot: new Float64Array(NR), totGov: new Float64Array(NR), oilPeak: 0, events: []
+      fuelIdx: new Float64Array(N).fill(1), tot: new Float64Array(N), totGov: new Float64Array(N), oilPeak: 0, events: []
     } as ComState,
     firsts: {} as Record<string, boolean>
   };
@@ -265,8 +269,8 @@ function leadOf(s: CommodSpec, lag: number, apP: number, boost: number) {
   return Math.max(1, Math.round(s.lead * (lag / 8) * (1 - 0.4 * apP * Math.min(1.5, boost))));
 }
 
-/** Nuclear generation at the start, TWh by region. */
-export function nuclear0(): Float64Array { return Float64Array.from(CAL, (c) => c.elec * NUC0[c.key]); }
+/** Nuclear generation at the start, TWh by unit. */
+export function nuclear0(U: Units): Float64Array { return Float64Array.from(U.list, (c) => c.elec * NUC0[c.region]); }
 /** Nuclear share of new clean capacity this year. */
 export function nuclearNew(r: Region, aP: number): number { return Math.min(0.6, NUC_NEW[r] + 0.1 * aP * AI_NUC[r]); }
 /** Gas share of fossil generation this year. */
@@ -279,6 +283,7 @@ export function stepCommodities(sim: ComSim, D: ComDrivers, P: Params): ComState
   const { out } = sim;
   const C = P.commod, M = P.minerals;
   const t = D.t;
+  const U = sim.U, NR = sim.N, CAL = U.list;
   const boost = P.space.asiBoost; // ASI-era robotics strength, shared with the space module
   const Gw = (sim.gw = (() => { let a = 0, b = 0; for (let i = 0; i < NR; i++) { a += D.phys[i] * CAL[i].gdp; b += CAL[i].gdp; } return a / b; })());
   // metals are bought over the years a plant or data centre is built: smooth the lumpy arrivals; 2026 baselines are fixed
@@ -462,7 +467,7 @@ export function stepCommodities(sim: ComSim, D: ComDrivers, P: Params): ComState
       const w = new Float64Array(NR);
       let ws = 0;
       for (let i = 0; i < NR; i++) {
-        const r = REGIONS[i];
+        const r = CAL[i].region;
         w[i] = sim.prod0[j][i] * (r === 'CN' && s.cnProc > 0 ? Math.max(0.3, sim.cnProc[j] / Math.max(1e-9, s.cnProc)) : 1) + (r !== 'CN' && s.cnProc > 0 ? 0.02 * (sim.prem[j] - 1) * EXPOSE[r] : 0);
         ws += w[i];
       }
@@ -472,17 +477,24 @@ export function stepCommodities(sim: ComSim, D: ComDrivers, P: Params): ComState
     const capNow = k === 'gold' ? sim.gold.mineCap : cap;
     out.price[j][t] = price; out.cost[j][t] = pf; out.gross[j][t] = gross; out.primary[j][t] = primary; out.cap[j][t] = capNow;
     out.util[j][t] = primary / Math.max(1e-9, capNow); out.rec[j][t] = rec; out.cnProc[j][t] = sim.cnProc[j]; out.prem[j][t] = sim.prem[j];
-    // the Hormuz outage removes Gulf output, so it comes off MENA's share
+    // the Hormuz outage removes Gulf output, so it comes off MENA's share (shared by its producers' capacity)
     const capEff = Float64Array.from(sim.capR[j]);
-    if (k === 'oil' || k === 'gas') capEff[REGIONS.indexOf('MENA')] = Math.max(0, capEff[REGIONS.indexOf('MENA')] - sim.outage0[j] * Math.exp(-t / Math.max(0.3, C.shock)));
+    if (k === 'oil' || k === 'gas') {
+      const mena = REGIONS.indexOf('MENA');
+      let mc = 0;
+      for (let i = 0; i < NR; i++) if (U.reg[i] === mena) mc += capEff[i];
+      const cut = Math.min(mc, sim.outage0[j] * Math.exp(-t / Math.max(0.3, C.shock)));
+      for (let i = 0; i < NR; i++) if (U.reg[i] === mena && mc > 0) capEff[i] = Math.max(0, capEff[i] - (cut * capEff[i]) / mc);
+    }
     let capSum = 0;
     for (let i = 0; i < NR; i++) capSum += capEff[i];
     let useSum = 0;
     for (let i = 0; i < NR; i++) useSum += use[i];
+    for (let g = 0; g < REGIONS.length; g++) { out.prod[j][g][t] = 0; out.cons[j][g][t] = 0; }
     for (let i = 0; i < NR; i++) {
       const ps = k === 'gold' ? sim.prod0[j][i] : capEff[i] / Math.max(1e-9, capSum);
       const cs = use[i] / Math.max(1e-9, useSum);
-      out.prod[j][i][t] = ps; out.cons[j][i][t] = cs;
+      out.prod[j][U.reg[i]][t] += ps; out.cons[j][U.reg[i]][t] += cs;
       // net exports of primary material at this year's price
       totNow[i] += s.value * price * primary * (ps - cs);
     }
@@ -502,7 +514,7 @@ export function stepCommodities(sim: ComSim, D: ComDrivers, P: Params): ComState
 
   // ---- fuel mix drifts toward gas (and away from coal) in power
   for (let i = 0; i < NR; i++) {
-    const r = REGIONS[i];
+    const r = CAL[i].region;
     sim.gas[i] = GAS_F0[r] + (GAS_F1[r] - GAS_F0[r]) * (1 - Math.exp(-(t + 1) / 30));
   }
   // ---- composites for robots, chips and power build, and fuel costs for electricity
@@ -524,7 +536,7 @@ export function stepCommodities(sim: ComSim, D: ComDrivers, P: Params): ComState
   if (t === 0) sim.tot0 = Float64Array.from(totNow);
   for (let i = 0; i < NR; i++) {
     S.tot[i] = totNow[i] - sim.tot0[i];
-    S.totGov[i] = S.tot[i] * GOV_RENT[REGIONS[i]];
+    S.totGov[i] = S.tot[i] * GOV_RENT[CAL[i].region];
   }
   S.p = sim.p; S.prem = sim.prem; S.cnProc = sim.cnProc;
   return S;

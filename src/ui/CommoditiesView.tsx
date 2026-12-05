@@ -1,7 +1,7 @@
 // Commodities: sixteen critical commodities from oil to gold — prices, use against capacity, who produces them,
 // China's processing grip and the Western premium, the energy transition, and who wins or loses from trade.
 import { useState } from 'react';
-import { CONTEXT_COLOR, FOCUS_COLOR, REGION_COLOR, regionName, regionShort } from '../data';
+import { CONTEXT_COLOR, FOCUS_COLOR, REGION_COLOR, placeName, regionShort } from '../data';
 import { COMMODS, KI, SPEC, type Commod } from '../engine/commodities';
 import { REGIONS, type RunOutput } from '../engine/types';
 import { GradientLegend, HeatGrid, LineChart, divColor, type Series } from './charts';
@@ -123,7 +123,7 @@ export function CommoditiesView({ run, base, pinned, theme, focus, comSel, onCom
       <Panel title="Market events" sub={`${run.events.filter((e) => e.kind === 'commodity').length} in this world`}>
         <ol className="event-list">
           {run.events.filter((e) => e.kind === 'commodity').sort((a, b) => a.year - b.year).map((e, n) => (
-            <li key={n} className="ev ev-commodity"><span className="num ev-year">{e.year}</span><span className="ev-kind">{e.region === 'World' ? 'World' : regionName(e.region)}</span><span>{e.text}</span></li>
+            <li key={n} className="ev ev-commodity"><span className="num ev-year">{e.year}</span><span className="ev-kind">{placeName(e.region)}</span><span>{e.text}</span></li>
           ))}
         </ol>
       </Panel>

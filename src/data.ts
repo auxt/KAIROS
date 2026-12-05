@@ -2,6 +2,7 @@
 import hexJson from './data/hexworld.json';
 import isoRegion from './data/iso_region.json';
 import { CAL, CAL_BY, TEMPEST_META } from './engine/regions';
+import { countryName } from './engine/units';
 import { REGIONS, type Region } from './engine/types';
 
 export interface HexWorld {
@@ -22,6 +23,8 @@ export { CAL, CAL_BY, TEMPEST_META, REGIONS };
 const NAME_FIX: Record<string, string> = { USA: 'United States', GBR: 'United Kingdom', KOR: 'South Korea', TUR: 'Türkiye', RUS: 'Russia', IRN: 'Iran', SYR: 'Syria', VEN: 'Venezuela', BOL: 'Bolivia', TZA: 'Tanzania', COD: 'DR Congo', COG: 'Congo', LAO: 'Laos', VNM: 'Vietnam', PRK: 'North Korea', MDA: 'Moldova', CZE: 'Czechia', XKX: 'Kosovo', PSE: 'Palestine', TWN: 'Taiwan' };
 export const nameOf = (iso: string) => NAME_FIX[iso] ?? HEX.names[iso] ?? iso;
 export const regionName = (r: Region) => CAL_BY[r].name;
+/** a region's or a country's name (events name either) */
+export const placeName = (k: string) => (k === 'World' ? 'World' : k in CAL_BY ? CAL_BY[k as Region].name : countryName(k));
 export const regionShort = (r: Region) => CAL_BY[r].short;
 
 /** Fixed colours by entity: the three largest economies get categorical slots; any other region shown

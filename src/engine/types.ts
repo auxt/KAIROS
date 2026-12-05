@@ -25,10 +25,13 @@ export interface Levers {
 export type LeverKey = keyof Levers;
 export const LEVER_KEYS: LeverKey[] = ['ubi', 'aiTax', 'publicOwn', 'hours', 'roles', 'retrain', 'tariff', 'regulate', 'exportCtrl', 'powerBuild'];
 
-export type PolicyTable = Partial<Record<Region, Partial<Levers>>>;
+/** Lever settings by region (applies to every country in it) or by country (ISO3, overrides its region). */
+export type PolicyTable = Partial<Record<string, Partial<Levers>>>;
 
 export interface Params {
   seed: number;
+  /** what the model simulates: every country as its own unit (default) or the eleven regions (faster) */
+  units?: 'countries' | 'regions';
   start: number; // first year
   years: number; // horizon in years after start
   asi: {
@@ -174,7 +177,7 @@ export const GVARS = [
 ] as const;
 export type GVar = (typeof GVARS)[number];
 
-export interface ModelEvent { year: number; region: Region | 'World'; kind: 'bust' | 'regime' | 'sovereign' | 'wall' | 'tail' | 'policy' | 'space' | 'commodity'; text: string }
+export interface ModelEvent { year: number; region: Region | 'World' | string; kind: 'bust' | 'regime' | 'sovereign' | 'wall' | 'tail' | 'policy' | 'space' | 'commodity'; text: string }
 
 export type Outcome = 'REF' | 'A' | 'B' | 'C' | 'D' | 'E';
 
@@ -187,7 +190,15 @@ export interface RunOutput {
   metrics: Record<string, number>;
   stopped: number | null; // year a discontinuity ended the projection
   com?: ComOut; // commodity markets in detail
+  /** unit-level series in country mode: the countries behind the region figures in `r` */
+  u?: UnitOutput;
 }
+
+/** Series for each unit (country), [var][unit][t]; `region` gives each unit's region index. */
+export interface UnitOutput { keys: string[]; region: number[]; r: Partial<Record<RVar, Float64Array[]>> }
+/** Unit series kept in run outputs and ensemble fans (country views and the SkyRED globe). */
+export const UVARS = ['gdp', 'gdpPc', 'growth', 'unemp', 'laborShare', 'wellbeing', 'meaning', 'unrest', 'psi', 'govDebt', 'regime', 'autoCog', 'b90Inc', 'pop'] as const satisfies readonly RVar[];
+export type UVar = (typeof UVARS)[number];
 
 /** Five quantiles (5, 16, 50, 84, 95) per year. */
 export type Fan = Float32Array; // length T * 5
@@ -203,4 +214,6 @@ export interface EnsembleOutput {
   stopShare: number[]; // share of runs stopped by each year
   regimeShare: Float32Array[]; // [region] T*4: share of runs in each regime
   seconds: number;
+  /** country mode: fans of UVARS for every unit, and the share of runs in each regime */
+  u?: { keys: string[]; region: number[]; fans: Partial<Record<UVar, Fan[]>>; regimeShare: Float32Array[] };
 }

@@ -1,4 +1,6 @@
 // Engine sanity check: run every preset once and print headline numbers. `npm test`
+// Runs the default country mode (179 countries, outputs aggregated to the eleven regions); `npm test -- --regions` prints
+// the presets in region mode (KAIROS 0.1). The assertions cover both.
 import { simulate } from '../src/engine/model';
 import { PRESETS, presetParams } from '../src/scenarios';
 import { CAL, TEMPEST_USED } from '../src/engine/regions';
@@ -6,11 +8,13 @@ import { REGIONS } from '../src/engine/types';
 
 console.log('TEMPEST economies used:', TEMPEST_USED.join(' '));
 console.log(CAL.map((c) => `${c.key} debt ${(c.debt * 100).toFixed(0)}% pb ${(c.pb * 100).toFixed(1)} r ${(c.rate * 100).toFixed(1)}`).join(' | '));
-const only = process.argv[2];
+const argv = process.argv.slice(2), modeArg = argv.includes('--regions') ? 'regions' : 'countries';
+const only = argv.find((a) => !a.startsWith('--'));
+const sim = (id: string, units: 'countries' | 'regions' = 'countries') => { const P_ = presetParams(id); P_.units = units; return simulate(P_); };
 for (const p of PRESETS) {
   if (only && p.id !== only) continue;
   const t0 = performance.now();
-  const o = simulate(presetParams(p.id));
+  const o = sim(p.id, modeArg);
   const ms = performance.now() - t0;
   const y = o.years, g = o.g, r = o.r;
   const row = (yr: number) => {
@@ -89,17 +93,56 @@ check(refS.g.spaceEcon[9] > 1.0 && refS.g.spaceEcon[9] < 1.7, `space economy 203
 
 console.log('\nGDP at purchasing-power parity');
 {
-  const o = simulate(presetParams('emergent'));
+  // the identities hold unit by unit; in region mode each unit is a region, so they can be checked against CAL
+  const o = sim('emergent', 'regions');
   const us = REGIONS.indexOf('US');
   check(Math.abs(o.g.worldGdpPpp[0] - 202) < 15, `world GDP at PPP starts near the IMF's ~$211 tn (got ${o.g.worldGdpPpp[0].toFixed(0)})`);
   check(REGIONS.every((_, i) => Math.abs(o.r.gdpPpp[i][0] / o.r.gdp[i][0] - CAL[i].ppp) < 1e-6), 'PPP ratios start at the IMF 2025 values');
   check(o.r.pli[us].every((v) => v === 1), 'US price level is 1 throughout (international dollars are US dollars)');
   const cn = REGIONS.indexOf('CN');
   check(o.r.pli[cn][o.years.length - 1] > o.r.pli[cn][0], 'China’s price level rises as it catches up with the US');
-  const flat = presetParams('emergent'); flat.ppp = { catchUp: 0 };
+  const flat = presetParams('emergent'); flat.ppp = { catchUp: 0 }; flat.units = 'regions';
   const f = simulate(flat);
   check(REGIONS.every((_, i) => Math.abs(f.r.pli[i][f.years.length - 1] - f.r.pli[i][0]) < 1e-9), 'with no catch-up, price gaps stay fixed');
   check(f.g.worldGdp[60] === o.g.worldGdp[60], 'PPP reporting does not change the model’s path');
+  const c = simulate(presetParams('emergent'));
+  check(Math.abs(c.g.worldGdpPpp[0] / o.g.worldGdpPpp[0] - 1) < 0.08, `country mode: world GDP at PPP within 8% of the regions' (got ${c.g.worldGdpPpp[0].toFixed(0)})`);
+  check(REGIONS.every((_, i) => Math.abs(c.r.gdpPpp[i][0] / c.r.gdp[i][0] / CAL[i].ppp - 1) < 0.2), 'country mode: each region’s PPP ratio within 20% of its calibration');
+}
+
+console.log('\nEvery country as its own unit');
+{
+  // region mode is KAIROS 0.1 exactly: figures from 0.1 (970deb0)
+  const GOLD: [string, number, number, number][] = [['ref', 457.97858447438733, 2.269845463951578, 9485.540727658366], ['A', 1351.5590564148943, 2.2262338735447393, 9665.434835101445], ['D', 3280.0516256545516, 2.2743873913266244, 9664.30731031373]];
+  for (const [id, gdp, temp, pop] of GOLD) {
+    const o = sim(id, 'regions');
+    check(o.g.worldGdp[50] === gdp && o.g.temp[50] === temp && o.g.worldPop[24] === pop, `region mode reproduces KAIROS 0.1 (${id}: GDP ${o.g.worldGdp[50].toFixed(3)} vs ${gdp.toFixed(3)})`);
+    check(!o.u, `region mode carries no country series (${id})`);
+  }
+  const { units } = await import('../src/engine/units');
+  const U = units('countries');
+  check(U.N >= 170, `at least 170 countries (got ${U.N})`);
+  check(REGIONS.every((r) => U.list.some((c) => c.region === r)), 'every region has countries');
+  const R = sim('ref', 'regions');
+  for (const id of ['ref', 'emergent', 'A', 'B', 'C', 'D']) {
+    const o = sim(id), u = o.u!;
+    check(!!u && u.keys.length === U.N, `${id}: a series for every country`);
+    for (const [v, s] of Object.entries(u.r)) {
+      const bad = s.findIndex((x) => !Array.from(x).slice(0, 51).every(Number.isFinite));
+      check(bad < 0, `${id}: ${v} finite to 2076 in every country${bad >= 0 ? ` (not in ${u.keys[bad]})` : ''}`);
+    }
+    check(u.r.pop!.every((x) => Array.from(x).slice(0, 51).every((p) => p > 0)), `${id}: every country keeps a population`);
+    for (let i = 0; i < REGIONS.length; i++) {
+      let sum = 0;
+      u.keys.forEach((_, j) => { if (u.region[j] === i) sum += u.r.gdp![j][0]; });
+      check(Math.abs(sum / o.r.gdp[i][0] - 1) < 1e-9, `${id}: countries add up to ${REGIONS[i]}`);
+    }
+  }
+  const C = sim('ref');
+  // countries start from the IMF's 2025 GDP at market rates (world ~$118 tn); the regions keep 0.1's calibration (~$113 tn)
+  check(Math.abs(C.g.worldGdp[0] / R.g.worldGdp[0] - 1) < 0.06, `country mode starts within 6% of the regions' world GDP (${C.g.worldGdp[0].toFixed(1)} vs ${R.g.worldGdp[0].toFixed(1)})`);
+  check(Math.abs(C.g.worldPop[0] / R.g.worldPop[0] - 1) < 0.02, `country mode starts within 2% of the regions' population (${C.g.worldPop[0].toFixed(0)} vs ${R.g.worldPop[0].toFixed(0)})`);
+  check(C.outcome === R.outcome, `the reference lands in the same branch in both modes (${C.outcome} vs ${R.outcome})`);
 }
 
 const P = presetParams('emergent');

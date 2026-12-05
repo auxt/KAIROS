@@ -4,6 +4,7 @@ import type { GVar, RunOutput } from '../engine/types';
 import { LineChart, type Series } from './charts';
 import { Kpi, Panel, at, big, fmtNum, fmtPct, pct, regionLines } from './common';
 import type { ViewProps } from './views';
+import { placeName } from '../data';
 
 const cmp = (main: Series[], base: RunOutput | null, pinned: ViewProps['pinned'], k: GVar): Series[] => [
   ...(base ? [{ key: 'base', name: 'Reference (no ASI)', color: 'var(--base)', values: Array.from(base.g[k]), role: 'base' as const }] : []),
@@ -72,7 +73,7 @@ export function SpaceView({ run, base, pinned, focus }: ViewProps) {
         {evs.length === 0 ? <p className="rail-empty">No space milestones: the build-out is switched off.</p> : (
           <ol className="event-list">
             {(evAll ? evs : evs.slice(0, 12)).map((e, k) => (
-              <li key={k} className="ev ev-space"><span className="num ev-year">{e.year}</span><span className="ev-kind">{e.region === 'World' ? 'World' : e.region}</span><span>{e.text}</span></li>
+              <li key={k} className="ev ev-space"><span className="num ev-year">{e.year}</span><span className="ev-kind">{placeName(e.region)}</span><span>{e.text}</span></li>
             ))}
           </ol>
         )}

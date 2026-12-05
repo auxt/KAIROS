@@ -22,7 +22,7 @@ self.onmessage = (ev: MessageEvent) => {
         const now = performance.now();
         if (now - last > 150) { last = now; post({ type: 'progress', id: msg.id, done: k + 1 - msg.from! }); }
       }
-      post({ type: 'slice', id: msg.id, runs: out }, out.flatMap((x) => [x.r.buffer, x.g.buffer]));
+      post({ type: 'slice', id: msg.id, runs: out }, out.flatMap((x) => (x.u ? [x.r.buffer, x.g.buffer, x.u.buffer] : [x.r.buffer, x.g.buffer])));
     }
   } catch (e) {
     post({ type: 'error', id: msg.id, error: String((e as Error)?.stack ?? e) });

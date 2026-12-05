@@ -2,11 +2,13 @@
 // Outputs fan charts (5/16/50/84/95), the share of runs in each branch, and which assumptions drive the results.
 import { Rng } from './rng';
 import { metricsOf, simulate } from './model';
-import { GVARS, NR, RVARS, type EnsembleOutput, type GVar, type Outcome, type Params, type RVar, type RunOutput } from './types';
+import { GVARS, NR, RVARS, type EnsembleOutput, type GVar, type Outcome, type Params, type RVar, type RunOutput, type UVar } from './types';
 
 /** Region series kept for ensemble fans (all regions). */
 export const ENS_R: RVar[] = ['gdpPc', 'growth', 'laborShare', 'unemp', 'particip', 'wellbeing', 'meaning', 'trust', 'psi', 'govDebt', 'aiFteRatio', 'robots', 'computeHost', 'dcShare', 'b90Share', 'top10', 'b90Inc', 'wageIdx', 'aiCapex', 'rate', 'unrest', 'regime', 'commodToT'];
 export const ENS_G: GVar[] = GVARS.slice() as GVar[];
+/** Country series kept for ensemble fans in country mode (a subset of UVARS, to keep 200 runs × 179 countries light). */
+export const ENS_U: UVar[] = ['gdpPc', 'growth', 'unemp', 'wellbeing', 'unrest', 'govDebt', 'regime'];
 
 type Path = [string, string?, string?];
 export interface Uncertain { key: string; name: string; path: Path; kind: 'mul' | 'add'; sd: number; lo: number; hi: number }
@@ -67,7 +69,11 @@ export function drawParams(base: Params, k: number): { P: Params; z: number[] } 
 }
 
 /** A compact record of one run for the ensemble merge (kept series only, Float32). */
-export interface Slim { r: Float32Array; g: Float32Array; outcome: Outcome; z: number[]; m: Record<string, number>; stopped: number | null }
+export interface Slim {
+  r: Float32Array; g: Float32Array; outcome: Outcome; z: number[]; m: Record<string, number>; stopped: number | null;
+  /** country mode: ENS_U × units × T, with the unit keys and region indices */
+  u?: Float32Array; uk?: string[]; ur?: number[];
+}
 
 export function runSlim(base: Params, k: number): Slim {
   const { P, z } = drawParams(base, k);
@@ -81,7 +87,13 @@ export function slim(o: RunOutput, z: number[], P: Params): Slim {
   ENS_R.forEach((v, a) => { for (let i = 0; i < NR; i++) r.set(o.r[v][i], (a * NR + i) * T); });
   const g = new Float32Array(ENS_G.length * T);
   ENS_G.forEach((v, a) => g.set(o.g[v], a * T));
-  return { r, g, outcome: o.outcome, z, m: o.metrics ?? metricsOf(o, P), stopped: o.stopped };
+  const out: Slim = { r, g, outcome: o.outcome, z, m: o.metrics ?? metricsOf(o, P), stopped: o.stopped };
+  if (o.u) {
+    const N = o.u.keys.length, u = new Float32Array(ENS_U.length * N * T);
+    ENS_U.forEach((v, a) => { const s = o.u!.r[v]; if (s) for (let i = 0; i < N; i++) u.set(s[i], (a * N + i) * T); });
+    Object.assign(out, { u, uk: o.u.keys, ur: o.u.region });
+  }
+  return out;
 }
 
 function quantiles(vals: Float32Array, n: number, out: Float32Array, off: number) {
@@ -152,6 +164,34 @@ export function merge(runs: Slim[], years: number[], seconds: number): EnsembleO
     }
     g[v] = out;
   });
+  // country fans (country mode): the same quantiles, unit by unit
+  let u: EnsembleOutput['u'];
+  const first = runs[0];
+  if (first?.u && first.uk && runs.every((x) => x.u && x.u.length === first.u!.length)) {
+    const N = first.uk.length, ua = ENS_U.indexOf('regime');
+    const fans: Partial<Record<UVar, Float32Array[]>> = {};
+    ENS_U.forEach((v, a) => {
+      if (v === 'regime') return;
+      fans[v] = Array.from({ length: N }, (_, i) => {
+        const out = new Float32Array(T * 5);
+        for (let t = 0; t < T; t++) {
+          for (let k = 0; k < n; k++) buf[k] = runs[k].u![(a * N + i) * T + t];
+          quantiles(buf, n, out, t * 5);
+        }
+        return out;
+      });
+    });
+    const uShare = Array.from({ length: N }, (_, i) => {
+      const out = new Float32Array(T * 4);
+      for (let t = 0; t < T; t++) {
+        let live = 0;
+        for (let k = 0; k < n; k++) { const v = runs[k].u![(ua * N + i) * T + t]; if (Number.isFinite(v)) { out[t * 4 + v]++; live++; } }
+        for (let j = 0; j < 4; j++) out[t * 4 + j] /= live || 1;
+      }
+      return out;
+    });
+    u = { keys: first.uk, region: first.ur!, fans, regimeShare: uShare };
+  }
   const outcomes = { REF: 0, A: 0, B: 0, C: 0, D: 0, E: 0 } as Record<Outcome, number>;
   for (const x of runs) outcomes[x.outcome]++;
   for (const k of Object.keys(outcomes) as Outcome[]) outcomes[k] /= n || 1;
@@ -169,7 +209,7 @@ export function merge(runs: Slim[], years: number[], seconds: number): EnsembleO
       .sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 5);
   }
   const stopShare = years.map((y) => runs.filter((x) => x.stopped !== null && x.stopped <= y).length / (n || 1));
-  return { n, years, r: r as EnsembleOutput['r'], g: g as EnsembleOutput['g'], outcomes, drivers, classDrivers, stopShare, regimeShare, seconds };
+  return { n, years, r: r as EnsembleOutput['r'], g: g as EnsembleOutput['g'], outcomes, drivers, classDrivers, stopShare, regimeShare, seconds, u };
 }
 
-export const KEPT = { r: ENS_R, g: ENS_G, all: RVARS };
+export const KEPT = { r: ENS_R, g: ENS_G, u: ENS_U, all: RVARS };
