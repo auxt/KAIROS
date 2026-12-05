@@ -559,3 +559,10 @@ input[type='range'] { width: 100%; accent-color: var(--accent); margin: 2px 0; }
 }
 .seg.basis { flex: none; }
 .seg.basis button { white-space: nowrap; }
+
+/* countries */
+.multiple.static { cursor: default; }
+.multiple.static:hover { border-color: var(--line); }
+.tbl tr.on th, .tbl tr.on td { background: var(--surface-2); }
+.input.small { font: inherit; font-size: 12.5px; padding: 5px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); min-width: 0; width: 170px; }
+.country-head-btn { margin-top: 8px; }

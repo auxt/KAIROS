@@ -65,6 +65,8 @@ export function Rail({ presetId, params: P, onPreset, onParams }: Props) {
           {presetId === 'custom' && <option value="custom">Custom settings</option>}
         </select>
         <p className="rail-desc">{presetId === 'custom' ? 'Your own settings. Pick a scenario to start again from a preset.' : preset?.description}</p>
+        <Seg label="Model" value={P.units ?? 'countries'} options={[['countries', 'Every country'], ['regions', '11 regions']]} onChange={(v) => set('units', v)} />
+        <p className="rail-desc dim">{(P.units ?? 'countries') === 'countries' ? 'Each country is its own unit, started from its own data; results add up to the regions. About ten times slower.' : 'The eleven regions of KAIROS 0.1: fastest, and the reference calibration.'}</p>
       </section>
 
       <Section id="asi" open={!!open.asi} onToggle={() => tog('asi')} title="Superintelligence">

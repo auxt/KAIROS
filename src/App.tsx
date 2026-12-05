@@ -11,13 +11,15 @@ import { EnsembleView } from './ui/EnsembleView';
 import { MethodView } from './ui/MethodView';
 import { PopulationView } from './ui/PopulationView';
 import { SpaceView } from './ui/SpaceView';
+import { CountriesView } from './ui/CountriesView';
+import { units as unitsOf } from './engine/units';
 import { CommoditiesView } from './ui/CommoditiesView';
 import { COMMODS, KI, type Commod } from './engine/commodities';
 import { Rail } from './ui/Rail';
 import { EconomyView, EnergyView, FinanceView, Overview, PoliticsView, RegionDrawer, RegionsView, SocietyView } from './ui/views';
 
-type Tab = 'overview' | 'regions' | 'population' | 'economy' | 'society' | 'finance' | 'energy' | 'commodities' | 'space' | 'politics' | 'ensemble' | 'method';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['regions', 'Regions'], ['population', 'Population'], ['economy', 'AI & economy'], ['society', 'Work & society'], ['finance', 'Finance'], ['energy', 'Energy & climate'], ['commodities', 'Commodities'], ['space', 'Space'], ['politics', 'Politics'], ['ensemble', 'Many worlds'], ['method', 'How it works']];
+type Tab = 'overview' | 'regions' | 'countries' | 'population' | 'economy' | 'society' | 'finance' | 'energy' | 'commodities' | 'space' | 'politics' | 'ensemble' | 'method';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['regions', 'Regions'], ['countries', 'Countries'], ['population', 'Population'], ['economy', 'AI & economy'], ['society', 'Work & society'], ['finance', 'Finance'], ['energy', 'Energy & climate'], ['commodities', 'Commodities'], ['space', 'Space'], ['politics', 'Politics'], ['ensemble', 'Many worlds'], ['method', 'How it works']];
 const START = 'emergent';
 
 interface Saved { p: string; params: Params }
@@ -156,8 +158,13 @@ export function App() {
   }, [ensN, params]);
 
   // ---------------- actions
-  const choosePreset = (id: string) => { setPresetId(id); setParams(presetParams(id)); };
-  const editParams = (p: Params) => { setParams(p); setPresetId('custom'); };
+  // the model's resolution (every country or eleven regions) is a view of the scenario, not a change to it
+  const choosePreset = (id: string) => { setPresetId(id); setParams({ ...presetParams(id), units: params.units }); };
+  const editParams = (p: Params) => {
+    setParams(p);
+    const same = presetId !== 'custom' && JSON.stringify({ ...presetParams(presetId), units: 0, seed: 0 }) === JSON.stringify({ ...p, units: 0, seed: 0 }) && p.seed === params.seed;
+    if (!same) setPresetId('custom');
+  };
   const flash = (s: string) => { setMsg(s); setTimeout(() => setMsg(''), 2200); };
   const share = async () => {
     const url = `${location.origin}${location.pathname}#k=${encode({ p: presetId, params })}`;
@@ -167,6 +174,7 @@ export function App() {
     if (!run) return '';
     const rows = ['year,region,variable,value'];
     for (const v of RVARS) REGIONS.forEach((reg, i) => run.years.forEach((y, t) => { const x = run.r[v][i][t]; if (Number.isFinite(x)) rows.push(`${y},${reg},${v},${+x.toPrecision(6)}`); }));
+    if (run.u) for (const [v, S] of Object.entries(run.u.r)) run.u.keys.forEach((k, i) => run.years.forEach((y, t) => { const x = S![i][t]; if (Number.isFinite(x)) rows.push(`${y},${k},${v},${+x.toPrecision(6)}`); }));
     for (const [v, a] of Object.entries(run.g)) run.years.forEach((y, t) => { const x = a[t]; if (Number.isFinite(x)) rows.push(`${y},World,${v},${+x.toPrecision(6)}`); });
     if (run.com) for (const k of COMMODS) {
       const j = KI[k];
@@ -203,6 +211,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const nUnits = (params.units ?? 'countries') === 'regions' ? 'eleven regions' : `${unitsOf('countries').N} countries`;
   const scenName = presetId === 'custom' ? 'Custom settings' : PRESETS.find((p) => p.id === presetId)?.name ?? '';
   const onRegion = (r: Region) => { setFocus(r); setDrawer(r); };
   const onCommodity = (k: Commod, open = true) => { setComSel(k); if (open) { setTab('commodities'); window.scrollTo({ top: 0 }); } };
@@ -217,7 +226,7 @@ export function App() {
           <span className="brand-sub">World model for the superintelligence transition · built on ORBIS</span>
         </div>
         <div className="top-actions">
-          <span className="vintage" title="Fiscal starting data from ORBIS’s TEMPEST snapshot">Data {TEMPEST_META.exported.slice(0, 10)} · 11 regions · 2026–{params.start + params.years}</span>
+          <span className="vintage" title="Country data: IMF WEO, World Bank WDI, Our World in Data, V-Dem; fiscal starting data from ORBIS’s TEMPEST snapshot">Data {TEMPEST_META.exported.slice(0, 10)} · {nUnits} · 2026–{params.start + params.years}</span>
           <button className="btn" onClick={share}>{msg || 'Copy link'}</button>
           <button className="icon-btn" onClick={cycleTheme} aria-label={`Theme: ${themePref}. Change theme`} title={`Theme: ${themePref}`}><ThemeIcon mode={themePref} /></button>
         </div>
@@ -267,6 +276,7 @@ export function App() {
               <div className={busy ? 'dim-while-running' : ''}>
                 {tab === 'overview' && <Overview {...vp} />}
                 {tab === 'regions' && <RegionsView {...vp} />}
+                {tab === 'countries' && <CountriesView {...vp} ens={ens} ensStale={!!ens && ensKey !== key} onUnits={() => editParams({ ...params, units: 'countries' })} />}
                 {tab === 'population' && <PopulationView {...vp} />}
                 {tab === 'economy' && <EconomyView {...vp} />}
                 {tab === 'society' && <SocietyView {...vp} />}
@@ -276,7 +286,7 @@ export function App() {
                 {tab === 'space' && <SpaceView {...vp} />}
                 {tab === 'politics' && <PoliticsView {...vp} />}
               </div>
-            ) : <div className="loading"><Logo spin /><p>Simulating eleven regions to {params.start + params.years}…</p></div>}
+            ) : <div className="loading"><Logo spin /><p>Simulating {nUnits} to {params.start + params.years}…</p></div>}
         </main>
       </div>
 
