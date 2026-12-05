@@ -4,3 +4,4 @@ dist-pwa/
 pipeline/data_cache/
 __pycache__/
 .DS_Store
+scripts/.cache/
